@@ -31,3 +31,6 @@ dist/
 
 # Service settings
 backup_settings.json
+
+# Seed DB needed for build (empty template, no real data)
+!source/resources/smeta_clean.db
