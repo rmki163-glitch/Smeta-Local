@@ -1,8 +1,23 @@
 param(
     [Parameter(Mandatory=$true)][string]$Version,
-    [string]$Message = "Release"
+    [string]$Message = "Release",
+    [switch]$Build
 )
 Set-Location $PSScriptRoot
+
+# 0. Rebuild exe from source (with -Build flag)
+if ($Build) {
+    Push-Location source
+    if (Test-Path .\.venv\Scripts\python.exe) {
+        .\.venv\Scripts\python.exe -m PyInstaller build.spec --noconfirm
+    } else {
+        pyinstaller build.spec --noconfirm
+    }
+    $buildExit = $LASTEXITCODE
+    Pop-Location
+    if ($buildExit -ne 0) { throw "PyInstaller build failed - release aborted" }
+    Copy-Item .\source\dist\????????????????\* .\ -Recurse -Force
+}
 
 # 1. Commit source changes if any
 git add -A

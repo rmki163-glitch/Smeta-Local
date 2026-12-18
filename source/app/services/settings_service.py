@@ -10,6 +10,9 @@ DEFAULTS = {
     "default_tab_position": "top",
     "default_material_coefficient": "1.6",
     "profit_display_mode": "embedded",
+    "company_name": "ВЭК СЕРВИС",
+    "company_branch": "4074177000",
+    "company_email": "mohovm@vekservis.ru",
 }
 ALLOWED_TAB_POSITIONS = ("top", "bottom", "left", "right")
 ALLOWED_PROFIT_MODES = ("embedded", "modal")

@@ -529,6 +529,38 @@ class UtilsPageTest(AppTestCase):
         self.assertIn("Утилиты", response.text)
         self.assertIn("Резервная копия", response.text)
 
+    def test_company_tab_renders_with_defaults(self):
+        response = self.client.get("/utils", query={"tab": "company"})
+        self.assertEqual(200, response.status)
+        self.assertIn("Реквизиты фирмы", response.text)
+        self.assertIn("ВЭК СЕРВИС", response.text)
+
+    def test_company_requisites_saved_and_used_in_dogovor_form(self):
+        response = self.client.post(
+            "/utils/company",
+            form={
+                "company_name": "Другая Фирма",
+                "company_branch": "1234567890",
+                "company_email": "info@drugaia.ru",
+            },
+        )
+        self.assertEqual(303, response.status)
+        self.assertIn("msg_type=success", response.headers.get("location", ""))
+
+        response = self.client.get("/utils", query={"tab": "company"})
+        self.assertIn("Другая Фирма", response.text)
+
+        response = self.client.get("/dogovory/create")
+        self.assertEqual(200, response.status)
+        self.assertIn('value="Другая Фирма"', response.text)
+        self.assertIn('value="1234567890"', response.text)
+        self.assertIn('value="info@drugaia.ru"', response.text)
+
+    def test_company_name_required(self):
+        response = self.client.post("/utils/company", form={"company_name": "  "})
+        self.assertEqual(303, response.status)
+        self.assertIn("msg_type=danger", response.headers.get("location", ""))
+
     def test_port_tab_renders(self):
         response = self.client.get("/utils", query={"tab": "port"})
         self.assertEqual(200, response.status)
@@ -691,6 +723,54 @@ class UtilsPageTest(AppTestCase):
         self.assertEqual(3, version)
         self.assertIn("sent_date", columns)
         self.assertNotIn("approved_date", columns)
+
+
+class AppExitTest(AppTestCase):
+    def test_exit_page_shows_confirmation(self):
+        response = self.client.get("/app/exit")
+        self.assertEqual(200, response.status)
+        self.assertIn("Завершить работу", response.text)
+        self.assertIn("Выйти с сохранением базы", response.text)
+
+    def test_exit_without_archive_keeps_app_running(self):
+        from unittest import mock
+
+        with mock.patch.object(
+            pages.backup_manager, "backup_now", side_effect=ValueError("Папка архива не указана")
+        ):
+            response = self.client.post("/app/exit")
+        self.assertEqual(500, response.status)
+        self.assertIn("База не сохранена", response.text)
+        self.assertIn("продолжает работу", response.text)
+
+    def test_exit_saves_backup_and_reports_success(self):
+        import sqlite3
+        import tempfile
+        from unittest import mock
+
+        from app.services.backup_service import BackupManager
+
+        tmp = Path(tempfile.mkdtemp(prefix="smeta-exit-"))
+        db_path = tmp / "smeta.db"
+        con = sqlite3.connect(str(db_path))
+        con.execute("CREATE TABLE smeta (id INTEGER PRIMARY KEY, dogovor_id INTEGER)")
+        con.execute(
+            "CREATE TABLE tarif (id INTEGER PRIMARY KEY, contract_number TEXT, catalog_line TEXT)"
+        )
+        con.commit()
+        con.close()
+
+        patched = BackupManager(db_path)
+        patched.save_config(str(tmp / "archive"), True, True)
+        with mock.patch.object(pages, "backup_manager", patched), \
+                mock.patch("threading.Thread") as thread_mock:
+            thread_mock.return_value.daemon = True
+            thread_mock.return_value.start = lambda: None
+            response = self.client.post("/app/exit")
+        self.assertEqual(200, response.status)
+        self.assertIn("База сохранена", response.text)
+        self.assertIn("программа закрывается", response.text)
+        self.assertTrue((tmp / "archive" / "smeta.db").exists())
 
 
 class StaticAssetsTest(AppTestCase):

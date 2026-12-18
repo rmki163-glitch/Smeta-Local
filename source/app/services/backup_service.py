@@ -7,6 +7,7 @@
 и архивный файл всегда согласован.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ BACKUP_DIR_NAME = "backups"
 LOCAL_BACKUP_DIR_NAME = "backups_local"
 CONFIG_NAME = "backup_settings.json"
 DEFAULT_KEEP = 30
+MARKER_NAME = "smeta_backup_owner.txt"
 
 
 def _timestamp() -> str:
@@ -87,6 +89,39 @@ class BackupManager:
         directory = self.archive_dir(cfg)
         return directory / ARCHIVE_DB_NAME if directory else None
 
+    # ---------- маркер копии ----------
+    def _instance_id(self) -> str:
+        """Стабильный идентификатор копии: хеш папки установки (где база)."""
+        raw = str(self.db_path.resolve().parent).lower()
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+    def write_owner_marker(self, cfg: dict = None) -> None:
+        """Ставит маркер «эта копия сохраняет сюда» в папке архива."""
+        directory = self.archive_dir(cfg)
+        if directory is None:
+            return
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / MARKER_NAME).write_text(
+                self._instance_id(), encoding="utf-8"
+            )
+        except OSError:
+            pass
+
+    def foreign_owner(self, cfg: dict = None) -> bool:
+        """True, если папка архива помечена другой копией программы."""
+        directory = self.archive_dir(cfg)
+        if directory is None:
+            return False
+        marker = directory / MARKER_NAME
+        if not marker.exists():
+            return False
+        try:
+            other = marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        return bool(other) and other != self._instance_id()
+
     # ---------- состояние ----------
     def status(self) -> dict:
         cfg = self.load_config()
@@ -124,6 +159,7 @@ class BackupManager:
             "configured": bool(directory),
             "archive_dir": str(directory) if directory else "",
             "available": bool(directory and directory.exists()),
+            "foreign_owner": self.foreign_owner(cfg),
             "local": info(self.db_path),
             "archive": info(archive),
             "backups_count": len(backups),
@@ -235,6 +271,7 @@ class BackupManager:
                 pass
 
         st = archive.stat()
+        self.write_owner_marker(cfg)
         return {
             "archive_db": str(archive),
             "snapshot": str(snapshot),

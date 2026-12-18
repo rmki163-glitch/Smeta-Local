@@ -163,6 +163,33 @@ class BackupManagerTest(unittest.TestCase):
         finally:
             os.chmod(archive, 0o666)
 
+    def test_backup_writes_owner_marker_and_status_sees_own(self):
+        self.manager.backup_now("test")
+        self.assertTrue((self.archive / backup_service.MARKER_NAME).exists())
+        status = self.manager.status()
+        self.assertFalse(status["foreign_owner"])
+
+    def test_foreign_owner_detected_for_another_copy(self):
+        self.archive.mkdir(parents=True, exist_ok=True)
+        (self.archive / backup_service.MARKER_NAME).write_text(
+            " чужой-идентификатор ", encoding="utf-8"
+        )
+        self.assertTrue(self.manager.status()["foreign_owner"])
+        self.assertTrue(self.manager.foreign_owner())
+
+    def test_restore_reports_foreign_owner_archive(self):
+        self.manager.backup_now("test")
+        other_dir = Path(tempfile.mkdtemp(prefix="smeta-other-"))
+        other_db = other_dir / "smeta.db"
+        _make_db(other_db)
+        other_manager = BackupManager(other_db)
+        other_manager.save_config(str(self.archive), True, True)
+        self.assertTrue(other_manager.status()["foreign_owner"])
+        # Чужой маркер не мешает резервному копированию, но помечается заново
+        info = other_manager.backup_now("test")
+        self.assertTrue(info["archive_db"])
+        self.assertFalse(other_manager.status()["foreign_owner"])
+
     def test_unwritable_archive_folder_reports_clear_error(self):
         with mock.patch.object(
             backup_service.shutil, "copy2", side_effect=PermissionError("denied")

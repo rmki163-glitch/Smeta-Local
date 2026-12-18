@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models import Smeta, SmetaItem, Dogovor
 from app.config import EXCEL_TEMPLATE_PATH, EXPORTS_DIR
+from app.services.settings_service import get_setting
 
 logger = logging.getLogger(__name__)
 
@@ -205,12 +206,17 @@ class SmetaExporter:
 
         return merge_group(works) + merge_group(materials)
 
-    def _fill_positions(self, ws, items: List[SmetaItem], contract_number: str = "") -> None:
+    def _fill_positions(self, ws, items: List[SmetaItem], contract_number: str = "",
+                        company: dict = None) -> None:
         thin_border = Border(left=Side(style="thin"), right=Side(style="thin"),
                              top=Side(style="thin"), bottom=Side(style="thin"))
         align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
         align_left = Alignment(horizontal="left", vertical="center", wrap_text=True)
         align_right = Alignment(horizontal="right", vertical="center", wrap_text=True)
+        company = company or {}
+        fallback_name = company.get("name") or "ВЭК СЕРВИС"
+        fallback_branch = company.get("branch") or "4074177000"
+        fallback_email = company.get("email") or "mohovm@vekservis.ru"
 
         def is_nan(value):
             if value is None:
@@ -259,12 +265,12 @@ class SmetaExporter:
 
             # 4-7: Реквизиты поставщика
             c4 = ws.cell(row=row, column=4)
-            c4.value = item.contractor_name or "ВЭК СЕРВИС"
+            c4.value = item.contractor_name or fallback_name
             c4.alignment = align_center
             c4.border = thin_border
 
             c5 = ws.cell(row=row, column=5)
-            c5.value = item.contractor_branch or "4074177000"
+            c5.value = item.contractor_branch or fallback_branch
             c5.alignment = align_center
             c5.border = thin_border
 
@@ -275,7 +281,7 @@ class SmetaExporter:
             c6.border = thin_border
 
             c7 = ws.cell(row=row, column=7)
-            c7.value = item.contractor_email or "mohovm@vekservis.ru"
+            c7.value = item.contractor_email or fallback_email
             c7.alignment = align_center
             c7.border = thin_border
 
@@ -502,11 +508,16 @@ class SmetaExporter:
             ws = wb.active
 
             contract_number = self._contract_number(smeta)
+            company = {
+                "name": get_setting(db, "company_name"),
+                "branch": get_setting(db, "company_branch"),
+                "email": get_setting(db, "company_email"),
+            }
             self._fill_header(ws, smeta, contract_number)
             self._unmerge_data_area(ws)
 
             items = self._prepare_export_items(list(smeta.items))
-            self._fill_positions(ws, items, contract_number)
+            self._fill_positions(ws, items, contract_number, company)
             self._fill_totals(ws, smeta, items)
             self._fill_note(ws, smeta)
 

@@ -171,7 +171,17 @@ async def dogovory_page(request: Request, db: Session = Depends(get_db)):
 @router.get("/dogovory/create")
 async def dogovor_create_form(request: Request, db: Session = Depends(get_db)):
     nds_rates = db.query(NdsRate).all()
-    return templates.TemplateResponse(request, "dogovor_form.html", {"nds_rates": nds_rates, "dogovor": None})
+    return templates.TemplateResponse(
+        request,
+        "dogovor_form.html",
+        {
+            "nds_rates": nds_rates,
+            "dogovor": None,
+            "company_name": settings_service.get_setting(db, "company_name"),
+            "company_branch": settings_service.get_setting(db, "company_branch"),
+            "company_email": settings_service.get_setting(db, "company_email"),
+        },
+    )
 
 
 @router.post("/dogovory/create")
@@ -203,7 +213,17 @@ async def dogovor_edit_form(request: Request, dogovor_id: int, db: Session = Dep
             request, "error.html", {"message": "Договор не найден"}, status_code=404
         )
     nds_rates = db.query(NdsRate).all()
-    return templates.TemplateResponse(request, "dogovor_form.html", {"nds_rates": nds_rates, "dogovor": dogovor})
+    return templates.TemplateResponse(
+        request,
+        "dogovor_form.html",
+        {
+            "nds_rates": nds_rates,
+            "dogovor": dogovor,
+            "company_name": settings_service.get_setting(db, "company_name"),
+            "company_branch": settings_service.get_setting(db, "company_branch"),
+            "company_email": settings_service.get_setting(db, "company_email"),
+        },
+    )
 
 
 @router.post("/dogovory/{dogovor_id}/edit")
@@ -903,17 +923,24 @@ async def utils_page(
     tab: str = Query("backup"),
     msg: str = Query(None),
     msg_type: str = Query(None),
+    db: Session = Depends(get_db),
 ):
-    """Утилиты: резервное копирование и настройка порта."""
-    if tab not in ("backup", "port"):
+    """Утилиты: резервное копирование, реквизиты фирмы, настройка порта."""
+    if tab not in ("backup", "company", "port"):
         tab = "backup"
     active_port = request.url.port or 8000
+    company = {
+        "name": settings_service.get_setting(db, "company_name"),
+        "branch": settings_service.get_setting(db, "company_branch"),
+        "email": settings_service.get_setting(db, "company_email"),
+    }
     return templates.TemplateResponse(
         request,
         "utils.html",
         {
             "status": backup_manager.status(),
             "port_info": runtime_manager.info(active_port=active_port),
+            "company": company,
             "tab": tab,
             "msg": msg,
             "msg_type": msg_type or "info",
@@ -966,6 +993,22 @@ async def backup_save_submit():
     except (ValueError, OSError) as exc:
         return _utils_redirect("backup", f"Архив не сохранён: {exc}", "danger")
     return _utils_redirect("backup", f"База сохранена на диск: {info['archive_db']}")
+
+
+@router.post("/utils/company")
+async def utils_company_submit(
+    company_name: str = Form(...),
+    company_branch: str = Form(""),
+    company_email: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    name = company_name.strip()
+    if not name:
+        return _utils_redirect("company", "Название фирмы не может быть пустым.", "danger")
+    settings_service.set_setting(db, "company_name", name)
+    settings_service.set_setting(db, "company_branch", company_branch.strip())
+    settings_service.set_setting(db, "company_email", company_email.strip())
+    return _utils_redirect("company", "Реквизиты фирмы сохранены.")
 
 
 @router.post("/backup/restore")
@@ -1410,3 +1453,90 @@ async def smeta_update_costs_bulk(
         )
 
     return RedirectResponse(url=f"/smeta/{smeta_id}", status_code=303)
+
+
+@router.get("/app/exit")
+async def app_exit_page(request: Request):
+    """Страница подтверждения выхода."""
+    from fastapi.responses import HTMLResponse
+
+    content = (
+        '<div class="card">'
+        '<div class="card-body">'
+        "<h4 class=\"card-title\">Завершить работу программы?</h4>"
+        "<p class=\"text-muted\">Перед выходом база будет сохранена в папку архива"
+        " (как при закрытии программы).</p>"
+        '<form method="post" action="/app/exit">'
+        '<button type="submit" class="btn btn-danger">Выйти с сохранением базы</button>'
+        '<a href="/" class="btn btn-secondary ms-2">Отмена</a>'
+        "</form>"
+        "</div>"
+        "</div>"
+    )
+    return HTMLResponse(_EXIT_PAGE_HTML.replace("{CONTENT}", content))
+
+
+_EXIT_PAGE_HTML = """<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Выход</title>
+    <link href="/static/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<div class="container py-5" style="max-width: 560px;">
+    {CONTENT}
+</div>
+</body>
+</html>"""
+
+
+@router.post("/app/exit")
+async def app_exit_submit():
+    """Сохраняет базу в архив на диске и завершает программу.
+
+    Backup выполняется синхронно до ответа, чтобы пользователь увидел
+    результат сохранения. Остановка сервера — в фоне: после того как
+    ответ уйдёт. os._exit пропускает atexit-обработчики (повторный
+    backup уже не нужен — его сделал сам маршрут).
+    """
+    import threading
+    import time
+
+    import os
+
+    from fastapi.responses import HTMLResponse
+
+    backup_error = ""
+    try:
+        info = backup_manager.backup_now("exit")
+    except (ValueError, OSError) as exc:
+        backup_error = str(exc)
+        info = None
+
+    def shutdown():
+        time.sleep(1.5)
+        os._exit(0)
+
+    threading.Thread(target=shutdown, daemon=True).start()
+
+    if backup_error:
+        content = (
+            '<div class="alert alert-danger">'
+            "<h4>База не сохранена</h4>"
+            f"<p>{backup_error}</p>"
+            "<p>Программа продолжает работу — закройте это окно и устраните причину"
+            " (например, подключите диск).</p>"
+            "</div>"
+        )
+        return HTMLResponse(_EXIT_PAGE_HTML.replace("{CONTENT}", content), status_code=500)
+
+    content = (
+        '<div class="alert alert-success">'
+        "<h4>База сохранена, программа закрывается</h4>"
+        f"<p>Архив: <code>{info['archive_db']}</code></p>"
+        "<p>Окно программы закроется через несколько секунд. "
+        "Можно закрыть его и вручную.</p>"
+        "</div>"
+    )
+    return HTMLResponse(_EXIT_PAGE_HTML.replace("{CONTENT}", content))

@@ -43,6 +43,37 @@ def get_port():
     return manager.resolve_port()
 
 
+def _seed_reference_data():
+    """Заполняет базовые справочники, если они пусты.
+
+    НДС, единицы измерения и типы работ нужны для работы форм
+    (например, выбор ставки НДС в договоре). Раньше они «запекались»
+    в smeta_clean.db дистрибутива; в чистой сборке clean-базы нет,
+    поэтому справочники создаются кодом.
+    """
+    from app.db import SessionLocal
+    from app.models import NdsRate, Unit, WorkType
+    from app.services.reference_data import NDS_RATES, UNITS, WORK_TYPES
+
+    db = SessionLocal()
+    try:
+        if db.query(NdsRate).count() == 0:
+            for rate, description, valid_from in NDS_RATES:
+                db.add(NdsRate(rate=rate, description=description, valid_from=valid_from))
+            print("  Справочник НДС заполнен (6 ставок).")
+        if db.query(Unit).count() == 0:
+            for name in UNITS:
+                db.add(Unit(name=name))
+            print("  Справочник единиц измерения заполнен.")
+        if db.query(WorkType).count() == 0:
+            for code, name, description in WORK_TYPES:
+                db.add(WorkType(code=code, name=name, description=description))
+            print("  Справочник типов работ заполнен.")
+        db.commit()
+    finally:
+        db.close()
+
+
 def bootstrap_database():
     """При первом запуске разворачивает базу: копирует чистую базу из дистрибутива,
     создаёт недостающие таблицы и заполняет каталог тарифа из Excel-файлов."""
@@ -61,6 +92,8 @@ def bootstrap_database():
 
     version = ensure_schema(engine)
     print(f"  Схема базы данных: версия {version}")
+
+    _seed_reference_data()
 
     # Каталог тарифа: при первом запуске импортируется из Excel дистрибутива
     from app.models import Tarif

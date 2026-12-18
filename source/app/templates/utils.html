@@ -16,6 +16,11 @@
         </a>
     </li>
     <li class="nav-item">
+        <a class="nav-link {% if tab == 'company' %}active{% endif %}" href="/utils?tab=company">
+            🏢 Фирма (подрядчик)
+        </a>
+    </li>
+    <li class="nav-item">
         <a class="nav-link {% if tab == 'port' %}active{% endif %}" href="/utils?tab=port">
             🔌 Порт программы
         </a>
@@ -39,6 +44,13 @@
     <div class="alert alert-warning">
         Папка <code>{{ status.archive_dir }}</code> сейчас недоступна.
         Проверьте, подключён ли диск.
+    </div>
+    {% elif status.foreign_owner %}
+    <div class="alert alert-warning">
+        ⚠ Эта папка архива используется другой копией программы.
+        Сохранение сюда перезапишет её архив, а «Загрузить базу с диска» может
+        принести базу той копии. Укажите отдельную папку (например
+        <code>O:\Base\smeta2</code>) или отключите автосохранение.
     </div>
     {% endif %}
 
@@ -149,6 +161,55 @@
                 поработали → закрыли программу (база сохранится на диск). Если нужно запускать
                 программу прямо с диска, скопируйте на него всю папку программы — тогда база
                 будет лежать рядом с exe.
+            </p>
+        </div>
+    </div>
+{% elif tab == 'company' %}
+    <p class="text-muted">
+        Реквизиты вашей фирмы-подрядчика. Они подставляются по умолчанию
+        при создании договора и в экспорт смет (если у позиции свои реквизиты —
+        используются они).
+    </p>
+
+    <div class="card mb-3">
+        <div class="card-header">Реквизиты фирмы</div>
+        <div class="card-body">
+            <form method="post" action="/utils/company">
+                <div class="mb-3">
+                    <label class="form-label" for="companyName">Название фирмы *</label>
+                    <input type="text" class="form-control" id="companyName" name="company_name"
+                           value="{{ company.name }}" required>
+                    <div class="form-text">
+                        Например, «ВЭК СЕРВИС». Используется в договорах и экспорте.
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label" for="companyBranch">Отделение (ИНН/КПП)</label>
+                        <input type="text" class="form-control" id="companyBranch" name="company_branch"
+                               value="{{ company.branch }}">
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label" for="companyEmail">E-mail</label>
+                        <input type="email" class="form-control" id="companyEmail" name="company_email"
+                               value="{{ company.email }}">
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить реквизиты</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Где применяются реквизиты</div>
+        <div class="card-body small">
+            <p class="mb-2">
+                <strong>Новый договор:</strong> название, отделение и e-mail подставляются
+                как значения по умолчанию — можно изменить при создании.
+            </p>
+            <p class="mb-0">
+                <strong>Экспорт сметы:</strong> если у позиции нет своих реквизитов подрядчика,
+                подставляются эти значения.
             </p>
         </div>
     </div>
