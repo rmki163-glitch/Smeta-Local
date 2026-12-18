@@ -7,6 +7,8 @@ Set-Location $PSScriptRoot
 
 # 0. Rebuild exe from source (with -Build flag)
 if ($Build) {
+    $running = Get-Process | Where-Object { $_.Path -like "$PSScriptRoot\*" }
+    if ($running) { throw "CLOSE THE RUNNING APP FIRST: " + (($running | Select-Object -ExpandProperty Name) -join ", ") }
     Push-Location source
     if (Test-Path .\.venv\Scripts\python.exe) {
         .\.venv\Scripts\python.exe -m PyInstaller build.spec --noconfirm
@@ -16,7 +18,8 @@ if ($Build) {
     $buildExit = $LASTEXITCODE
     Pop-Location
     if ($buildExit -ne 0) { throw "PyInstaller build failed - release aborted" }
-    Copy-Item .\source\dist\????????????????\* .\ -Recurse -Force
+    Copy-Item .\source\dist\*\* .\ -Recurse -Force
+    if (-not $?) { throw "Copy failed - release aborted" }
 }
 
 # 1. Commit source changes if any
