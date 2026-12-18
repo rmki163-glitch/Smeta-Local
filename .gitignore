@@ -1,0 +1,33 @@
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# Virtual envs
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Databases and working files
+*.db
+*.sqlite3
+*.db-shm
+*.db-wal
+*.db-journal
+backups/
+backups_local/
+exports/
+
+# Office temp files
+~$*
+
+# PyInstaller build
+_internal/
+*.exe
+build/
+dist/
+
+# Service settings
+backup_settings.json

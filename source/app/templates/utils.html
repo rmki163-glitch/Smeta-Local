@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block title %}Утилиты{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">🧰 Утилиты</h3>
+</div>
+
+{% if msg %}
+<div class="alert alert-{{ msg_type }} py-2">{{ msg }}</div>
+{% endif %}
+
+<ul class="nav nav-tabs">
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'backup' %}active{% endif %}" href="/utils?tab=backup">
+            💾 Резервная копия
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if tab == 'port' %}active{% endif %}" href="/utils?tab=port">
+            🔌 Порт программы
+        </a>
+    </li>
+</ul>
+
+<div class="pt-3">
+{% if tab == 'backup' %}
+    <p class="text-muted">
+        Режим одного пользователя: база может храниться на съёмном диске.
+        При запуске программа берёт базу с диска (если она там новее),
+        при завершении — сохраняет обратно.
+    </p>
+
+    {% if not status.configured %}
+    <div class="alert alert-warning">
+        Папка архива не указана. Подключите съёмный диск, укажите папку ниже
+        и нажмите «Сохранить настройки».
+    </div>
+    {% elif not status.available %}
+    <div class="alert alert-warning">
+        Папка <code>{{ status.archive_dir }}</code> сейчас недоступна.
+        Проверьте, подключён ли диск.
+    </div>
+    {% endif %}
+
+    <div class="card mb-3">
+        <div class="card-header">Настройки</div>
+        <div class="card-body">
+            <form method="post" action="/backup/config">
+                <div class="row g-3">
+                    <div class="col-md-7">
+                        <label class="form-label" for="archiveDir">Папка на съёмном диске</label>
+                        <input type="text" class="form-control" id="archiveDir" name="archive_dir"
+                               value="{{ status.archive_dir }}" placeholder="E:\Смета_работа">
+                        <div class="form-text">
+                            Например, <code>E:\Смета_работа</code>. Папка создаётся автоматически,
+                            если диск подключён.
+                        </div>
+                    </div>
+                    <div class="col-md-5">
+                        <div class="form-check mt-4">
+                            <input class="form-check-input" type="checkbox" id="autoRestore" name="auto_restore"
+                                   {% if status.config.auto_restore %}checked{% endif %}>
+                            <label class="form-check-label" for="autoRestore">
+                                Загружать базу с диска при запуске
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="autoBackup" name="auto_backup"
+                                   {% if status.config.auto_backup %}checked{% endif %}>
+                            <label class="form-check-label" for="autoBackup">
+                                Сохранять базу на диск при выходе
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-end mt-3">
+                    <button type="submit" class="btn btn-primary btn-sm">Сохранить настройки</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header">База на компьютере</div>
+                <div class="card-body small">
+                    <div class="mb-1"><code>{{ status.local.path }}</code></div>
+                    <div>Размер: <strong>{{ status.local.size_human }}</strong></div>
+                    <div>Изменена: <strong>{{ status.local.mtime or "—" }}</strong></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>База на диске</span>
+                    {% if status.available %}
+                    <span class="badge bg-success">диск доступен</span>
+                    {% else %}
+                    <span class="badge bg-secondary">диск не найден</span>
+                    {% endif %}
+                </div>
+                <div class="card-body small">
+                    <div class="mb-1"><code>{{ status.archive.path or "—" }}</code></div>
+                    <div>Размер: <strong>{{ status.archive.size_human }}</strong></div>
+                    <div>Изменена: <strong>{{ status.archive.mtime or "—" }}</strong></div>
+                    <div class="mt-2 text-muted">
+                        Копий в архиве: {{ status.backups_count }}
+                        {% if status.last_backup_time %} · последняя: {{ status.last_backup_time }}{% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <form method="post" action="/backup/save"
+              onsubmit="return confirm('Сохранить текущую базу на диск? Прежняя копия останется в папке backups.');">
+            <button type="submit" class="btn btn-success" {% if not status.configured %}disabled{% endif %}>
+                💾 Сохранить базу на диск сейчас
+            </button>
+        </form>
+        <form method="post" action="/backup/restore"
+              onsubmit="return confirm('Заменить базу на компьютере базой с диска? Текущая база будет сохранена в папке backups_local.');">
+            <button type="submit" class="btn btn-outline-primary"
+                    {% if not status.archive.exists %}disabled{% endif %}>
+                📥 Загрузить базу с диска сейчас
+            </button>
+        </form>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Что переносить между компьютерами</div>
+        <div class="card-body small">
+            <p class="mb-2">
+                На съёмном диске достаточно файла <code>smeta.db</code> — это вся рабочая база
+                (заказчики, договоры, тариф, сметы). Рядом программа сама создаёт папку
+                <code>backups\</code> с копиями по датам.
+            </p>
+            <p class="mb-2">
+                На компьютере должна быть установлена программа: <code>СистемаУчётаСмет.exe</code>,
+                папка <code>_internal</code>, <code>Запустить.bat</code> и настройки
+                <code>backup_settings.json</code>. Базу <code>smeta.db</code> программа
+                переносит сама — вручную копировать её не нужно.
+            </p>
+            <p class="mb-0">
+                Порядок работы: подключили диск → запустили программу (база загрузится с диска) →
+                поработали → закрыли программу (база сохранится на диск). Если нужно запускать
+                программу прямо с диска, скопируйте на него всю папку программы — тогда база
+                будет лежать рядом с exe.
+            </p>
+        </div>
+    </div>
+{% else %}
+    {% if port_info.env_override %}
+    <div class="alert alert-warning">
+        Порт задан переменной окружения <code>SMETA_PORT={{ port_info.env_value }}</code>.
+        Настройка ниже не применяется, пока переменная не удалена.
+    </div>
+    {% endif %}
+
+    {% if port_info.pending %}
+    <div class="alert alert-info">
+        Сейчас программа работает на порту <strong>{{ port_info.running_port }}</strong>
+        (<a href="{{ port_info.url }}">{{ port_info.url }}</a>), но сохранён порт
+        <strong>{{ port_info.configured_port }}</strong>. Он применится после перезапуска.
+    </div>
+    {% endif %}
+
+    <div class="card mb-3">
+        <div class="card-header">Текущий адрес</div>
+        <div class="card-body">
+            <p class="mb-1">
+                Порт: <strong>{{ port_info.running_port }}</strong>
+            </p>
+            <p class="mb-0">
+                Адрес: <a href="{{ port_info.url }}">{{ port_info.url }}</a>
+            </p>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Сменить порт</div>
+        <div class="card-body">
+            <form method="post" action="/utils/port" class="row g-2 align-items-end">
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label" for="portInput">Новый порт</label>
+                    <input type="number" class="form-control" id="portInput" name="port"
+                           min="{{ port_info.min }}" max="{{ port_info.max }}" step="1"
+                           value="{{ port_info.configured_port }}" required
+                           {% if port_info.env_override %}disabled{% endif %}>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <button type="submit" class="btn btn-primary"
+                            {% if port_info.env_override %}disabled{% endif %}>
+                        Сохранить порт
+                    </button>
+                </div>
+            </form>
+            <div class="form-text mt-2">
+                Разрешённый диапазон: {{ port_info.min }}–{{ port_info.max }}.
+                Порты ниже 1024 системные, выше {{ port_info.max }} система может занять сама.
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-info mb-3 py-2 small">
+        Новый порт применяется при следующем запуске. После сохранения закройте программу
+        (Ctrl+C в консоли) и запустите снова — она откроется по адресу
+        <code>{{ port_info.next_url }}</code>.
+    </div>
+
+    <div class="card">
+        <div class="card-header">Файл настроек</div>
+        <div class="card-body small">
+            <code>{{ port_info.config_path }}</code>
+            <div class="text-muted mt-2">
+                Порт по умолчанию — 8000. Если выбранный порт занят другой программой,
+                сохранение будет отклонено.
+            </div>
+        </div>
+    </div>
+{% endif %}
+</div>
+{% endblock %}

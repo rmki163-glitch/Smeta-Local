@@ -1,0 +1,49 @@
+{% if items %}
+<div class="table-responsive mt-3">
+    <table class="table table-hover table-sm align-middle table-bordered">
+        <thead class="table-light">
+            <tr>
+                <th style="width: 10%;">№ кат.</th>
+                <th style="width: 15%;">Категория</th>
+                <th style="width: 40%;">Описание</th>
+                <th style="width: 10%;">Ед.</th>
+                <th style="width: 15%;" class="text-end">Цена</th>
+                <th style="width: 10%;" class="text-center">Действие</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+            <tr>
+                <td><small class="text-muted">{{ item.catalog_line }}</small></td>
+                <td><small>{{ item.category }}</small></td>
+                <td>
+                    <strong>{{ item.description }}</strong>
+                    {% if item.catalog_description %}
+                    <br><small class="text-muted">{{ item.catalog_description }}</small>
+                    {% endif %}
+                </td>
+                <td>{{ item.unit }}</td>
+                <td class="text-end fw-bold">{{ item.price | format_price }} ₽</td>
+                <td class="text-center">
+                    <form action="/smeta/{{ smeta_id }}/add-item" method="POST" class="d-inline">
+                        <input type="hidden" name="tarif_id" value="{{ item.id }}">
+                        <div class="input-group input-group-sm" style="width: 140px;">
+                            <input type="number" name="quantity" value="1" step="0.01" min="0.01" class="form-control" required>
+                            <button type="submit" class="btn btn-success btn-sm" title="Добавить в смету">➕</button>
+                        </div>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <div class="text-muted small mt-2">
+        ✅ Найдено позиций: <strong>{{ items|length }}</strong>
+    </div>
+</div>
+{% else %}
+<div class="alert alert-warning text-center mt-3">
+    <strong>⚠️ Ничего не найдено.</strong><br>
+    <small>Попробуйте изменить критерии поиска или проверьте, что в выбранном договоре есть позиции с такими параметрами.</small>
+</div>
+{% endif %}

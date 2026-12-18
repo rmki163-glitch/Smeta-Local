@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Каталог позиций (Тариф){% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>📦 Каталог позиций (Тариф)</h2>
+    <div class="text-muted">Всего позиций: <strong>{{ stats.tarif_count if stats else 'N/A' }}</strong></div>
+</div>
+
+<!-- УВЕДОМЛЕНИЯ -->
+{% if msg %}
+{% set alert_type = msg_type if msg_type in ['success', 'danger', 'warning', 'info'] else 'info' %}
+<div class="alert alert-{{ alert_type }} alert-dismissible fade show" role="alert">
+    {{ msg }}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Закрыть"></button>
+</div>
+{% endif %}
+
+<!-- ВНЕСЕНИЕ РАСЦЕНОК / ОЧИСТКА -->
+<div class="card mb-3 border-secondary">
+    <div class="card-header bg-secondary text-white">
+        📥 Внесение расценок в базу / Очистка базы
+        <button class="btn btn-sm btn-light float-end" type="button" data-bs-toggle="collapse" data-bs-target="#importCollapse">
+            Показать
+        </button>
+    </div>
+    <div class="collapse" id="importCollapse">
+    <div class="card-body">
+        <div class="row">
+            <div class="col-lg-7 mb-3">
+                <h6 class="fw-bold mb-3">Импорт из EXCEL</h6>
+                <form method="post" action="/tarif/import" enctype="multipart/form-data">
+                    <div class="mb-2">
+                        <label class="form-label">Файл Excel (.xlsx)</label>
+                        <input type="file" name="file" class="form-control" accept=".xlsx" required>
+                        <div class="form-text">Заголовки таблицы должны совпадать с форматом выгрузки: № каталога и строки, Имя поставщика, Отделение поставщика, № договора, E-mail поставщика, Категория, Описание позиции, Цена (без НДС), Единица измерения и т.д.</div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Ставка НДС по договору</label>
+                        <select name="nds_rate_id" class="form-select" id="ndsRateSelect">
+                            {% for rate in nds_rates %}
+                            <option value="{{ rate.id }}">{{ rate.rate }}% ({{ rate.description }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="create_dogovor" id="createDogovorCheck" checked
+                               onchange="document.getElementById('ndsRateSelect').disabled = !this.checked;">
+                        <label class="form-check-label" for="createDogovorCheck">
+                            Создать договоры как в программе (по всем № договора из файла, ставка НДС — из списка выше)
+                        </label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="replace_tarif" id="replaceTarifCheck">
+                        <label class="form-check-label" for="replaceTarifCheck">
+                            Заменить каталог: очистить базу перед импортом
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-primary">📥 Импортировать расценки</button>
+                </form>
+            </div>
+            <div class="col-lg-5 mb-3">
+                <h6 class="fw-bold mb-3">Очистка базы</h6>
+                <form method="post" action="/tarif/clear"
+                      onsubmit="return confirm('Удалить все позиции каталога расценок?');">
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="delete_dogovory" id="deleteDogovoryCheck">
+                        <label class="form-check-label" for="deleteDogovoryCheck">
+                            Также удалить договоры, к которым не привязаны сметы
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-danger">🗑 Очистить базу расценок</button>
+                </form>
+                <div class="form-text mt-2">
+                    Позиции смет не удаляются: у них сохраняются свои копии данных.
+                    Внимание: после очистки при следующем запуске программы каталог будет автоматически
+                    заполнен стандартным файлом из дистрибутива.
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+</div>
+
+<!-- ФИЛЬТРЫ -->
+<div class="card mb-3">
+    <div class="card-header bg-primary text-white">
+        🔍 Фильтры поиска
+        <button class="btn btn-sm btn-light float-end" type="button" data-bs-toggle="collapse" data-bs-target="#filterCollapse">
+            {{ "Скрыть" if has_filters else "Показать" }} фильтры
+        </button>
+    </div>
+    <div class="card-body collapse show" id="filterCollapse">
+        <form method="get" action="/tarif">
+            <div class="row">
+                <div class="col-md-4 mb-2">
+                    <label class="form-label">Категория</label>
+                    <select name="category" class="form-select">
+                        <option value="">— любая —</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>
+                            {{ cat }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4 mb-2">
+                    <label class="form-label">Описание каталога</label>
+                    <input type="text" name="catalog_description" class="form-control" 
+                           placeholder="Например: газон" value="{{ filters.catalog_description }}">
+                </div>
+                <div class="col-md-4 mb-2">
+                    <label class="form-label">Описание позиции</label>
+                    <input type="text" name="description" class="form-control" 
+                           placeholder="Поиск по описанию" value="{{ filters.description or '' }}">
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">Цена от</label>
+                    <input type="number" name="price_from" class="form-control" step="0.01" 
+                           placeholder="0.00" value="{{ filters.price_from }}">
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">Цена до</label>
+                    <input type="number" name="price_to" class="form-control" step="0.01" 
+                           placeholder="999999.99" value="{{ filters.price_to }}">
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">Единица измерения</label>
+                    <select name="unit" class="form-select">
+                        <option value="">— любая —</option>
+                        <option value="Штуки" {% if filters.unit == 'Штуки' %}selected{% endif %}>Штуки</option>
+                        <option value="м2" {% if filters.unit == 'м2' %}selected{% endif %}>м2</option>
+                        <option value="м" {% if filters.unit == 'м' %}selected{% endif %}>м</option>
+                        <option value="кг" {% if filters.unit == 'кг' %}selected{% endif %}>кг</option>
+                        <option value="час" {% if filters.unit == 'час' %}selected{% endif %}>час</option>
+                        <option value="комплект" {% if filters.unit == 'комплект' %}selected{% endif %}>комплект</option>
+                        <option value="услуга" {% if filters.unit == 'услуга' %}selected{% endif %}>услуга</option>
+                    </select>
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">Ставка НДС</label>
+                    <select name="nds_rate" class="form-select">
+                        <option value="">— любая —</option>
+                        <option value="0" {% if filters.nds_rate == '0' %}selected{% endif %}>0% (Без НДС)</option>
+                        <option value="7" {% if filters.nds_rate == '7' %}selected{% endif %}>7%</option>
+                        <option value="20" {% if filters.nds_rate == '20' %}selected{% endif %}>20%</option>
+                    </select>
+                </div>
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="btn btn-primary">🔍 Найти</button>
+                <a href="/tarif" class="btn btn-secondary">Сбросить фильтры</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- РЕЗУЛЬТАТЫ -->
+{% if items %}
+<div class="alert alert-info">
+    Найдено позиций: <strong>{{ items|length }}</strong>
+    {% if has_filters %}(применены фильтры){% endif %}
+</div>
+
+<div class="table-responsive">
+    <table class="table table-striped table-bordered table-hover">
+        <thead class="table-dark">
+            <tr>
+                <th>№ каталога</th>
+                <th>Категория</th>
+                <th>Описание позиции</th>
+                <th>Ед. изм.</th>
+                <th>Цена (без НДС)</th>
+                <th>НДС</th>
+                <th>Поставщик</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+            <tr>
+                <td><strong>{{ item.catalog_line }}</strong></td>
+                <td>{{ item.category }}</td>
+                <td>{{ (item.description or '')[:80] }}{% if (item.description or '')|length > 80 %}...{% endif %}</td>
+                <td>{{ item.unit }}</td>
+                <td><strong>{{ "{:,.2f}".format(item.price or 0) }}</strong> ₽</td>
+                <td>{{ item.nds_rate | format_nds }}</td>
+                <td>{{ (item.contractor_name or '')[:30] }}{% if (item.contractor_name or '')|length > 30 %}...{% endif %}</td>
+                <td>
+                    <a href="/tarif/{{ item.id }}" class="btn btn-sm btn-info" title="Подробнее">📋 Подробнее</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="alert alert-warning">
+    {% if has_filters %}
+    <strong>Ничего не найдено</strong> по заданным фильтрам. Попробуйте изменить параметры поиска.
+    {% else %}
+    <strong>В тарифе нет позиций</strong>. Внесите расценки через блок «Импорт из EXCEL» выше.
+    {% endif %}
+</div>
+{% endif %}
+
+{% endblock %}

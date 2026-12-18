@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Договоры{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0">Договоры</h4>
+</div>
+<div class="card" style="max-width:700px">
+    <div class="card-header bg-white"><h6 class="mb-0">Новый договор</h6></div>
+    <div class="card-body">
+        <form method="POST" action="/dogovora/create">
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label">Заказчик *</label>
+                    <select name="zakazchik_id" class="form-select" required>
+                        <option value="">Выберите</option>
+                        {% for z in zakazchiki %}<option value="{{ z.id }}">{{ z.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3 mb-3">
+                    <label class="form-label">Номер *</label>
+                    <input type="text" name="number" class="form-control" required>
+                </div>
+                <div class="col-md-3 mb-3">
+                    <label class="form-label">Дата</label>
+                    <input type="date" name="date" class="form-control">
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label">Ставка НДС</label>
+                    <select name="nds_rate_id" class="form-select">
+                        <option value="">—</option>
+                        {% for nr in nds_rates %}<option value="{{ nr.id }}">{{ nr.value }}% {{ nr.description or '' }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label class="form-label">Описание</label>
+                    <input type="text" name="description" class="form-control">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Добавить</button>
+        </form>
+    </div>
+</div>
+<div class="card mt-3">
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead><tr><th>№</th><th>Заказчик</th><th>Дата</th><th>НДС</th><th></th></tr></thead>
+            <tbody>
+            {% for d in items %}
+            <tr>
+                <td>{{ d.number }}</td>
+                <td>{{ d.zakazchik.name }}</td>
+                <td>{{ d.date.strftime('%d.%m.%Y') if d.date else '—' }}</td>
+                <td>{{ d.nds_rate.value if d.nds_rate else '—' }}%</td>
+                <td>
+                    <form method="POST" action="/dogovora/{{ d.id }}/delete" style="display:inline" onsubmit="return confirm('Удалить?')">
+                        <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+            {% if not items %}<tr><td colspan="5" class="text-center text-muted py-4">Нет договоров</td></tr>{% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Виды работ{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4"><h4 class="mb-0">Виды работ</h4></div>
+<div class="card" style="max-width:500px">
+    <div class="card-body">
+        <form method="POST" action="/work-types/create" class="row g-2">
+            <div class="col-8"><input type="text" name="name" class="form-control" placeholder="Название вида работ" required></div>
+            <div class="col-2"><input type="text" name="note" class="form-control" placeholder="Прим."></div>
+            <div class="col-2"><button type="submit" class="btn btn-primary w-100">+</button></div>
+        </form>
+    </div>
+</div>
+<div class="card mt-3">
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead><tr><th>ID</th><th>Название</th><th>Примечание</th><th></th></tr></thead>
+            <tbody>
+            {% for w in items %}
+            <tr><td>{{ w.id }}</td><td>{{ w.name }}</td><td>{{ w.note or '—' }}</td>
+                <td><form method="POST" action="/work-types/{{ w.id }}/delete" style="display:inline" onsubmit="return confirm('Удалить?')"><button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button></form></td></tr>
+            {% endfor %}
+            {% if not items %}<tr><td colspan="4" class="text-center text-muted py-4">Нет записей</td></tr>{% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

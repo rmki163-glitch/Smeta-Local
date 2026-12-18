@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Заказчики{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h4 class="mb-0">Заказчики</h4>
+    <a href="/zakazchiki/create" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Новый</a>
+</div>
+<div class="card">
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead><tr><th>ID</th><th>Наименование</th><th>ИНН</th><th>Телефон</th><th>Email</th><th></th></tr></thead>
+            <tbody>
+            {% for z in items %}
+            <tr>
+                <td>{{ z.id }}</td>
+                <td><a href="/zakazchiki/{{ z.id }}/edit">{{ z.name }}</a></td>
+                <td>{{ z.inn or '—' }}</td>
+                <td>{{ z.phone or '—' }}</td>
+                <td>{{ z.email or '—' }}</td>
+                <td>
+                    <a href="/zakazchiki/{{ z.id }}/edit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil"></i></a>
+                    <form method="POST" action="/zakazchiki/{{ z.id }}/delete" style="display:inline" onsubmit="return confirm('Удалить?')">
+                        <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+            {% if not items %}<tr><td colspan="6" class="text-center text-muted py-4">Нет заказчиков</td></tr>{% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

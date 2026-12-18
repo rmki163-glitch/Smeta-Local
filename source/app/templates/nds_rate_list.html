@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Ставки НДС{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4"><h4 class="mb-0">Ставки НДС</h4></div>
+<div class="card" style="max-width:500px">
+    <div class="card-body">
+        <form method="POST" action="/nds-rates/create" class="row g-2">
+            <div class="col-3"><input type="text" name="value" class="form-control" placeholder="20" required></div>
+            <div class="col-5"><input type="text" name="description" class="form-control" placeholder="Описание"></div>
+            <div class="col-4"><button type="submit" class="btn btn-primary w-100">Добавить</button></div>
+        </form>
+    </div>
+</div>
+<div class="card mt-3">
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead><tr><th>ID</th><th>Ставка</th><th>Описание</th><th></th></tr></thead>
+            <tbody>
+            {% for nr in items %}
+            <tr><td>{{ nr.id }}</td><td>{{ nr.value }}%</td><td>{{ nr.description or '—' }}</td>
+                <td><form method="POST" action="/nds-rates/{{ nr.id }}/delete" style="display:inline" onsubmit="return confirm('Удалить?')"><button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button></form></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
