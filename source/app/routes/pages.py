@@ -24,6 +24,7 @@ from app.services import tarif_service, smeta_service, export_service, smeta_app
 from app.services.tarif_import import parse_tarif_file, import_tarif_records, create_dogovory_from_import
 from app.services.smeta_cost_service import (
     get_costs_by_smeta, update_cost, calculate_profitability, add_cost, delete_cost, patch_cost,
+    calculate_contractor_payout, get_contractor_margin, DEFAULT_CONTRACTOR_RATE,
 )
 from app.services import settings_service
 from app.services.backup_service import manager as backup_manager
@@ -631,6 +632,7 @@ async def smeta_view_page(request: Request, smeta_id: int, db: Session = Depends
 
     costs_list = get_costs_by_smeta(db, smeta_id) or []
     profitability = calculate_profitability(db, smeta_id)
+    contractor_payout = calculate_contractor_payout(db, smeta_id, get_contractor_margin(db))
 
     contract_number = smeta.dogovor.number if smeta.dogovor else None
 
@@ -643,6 +645,7 @@ async def smeta_view_page(request: Request, smeta_id: int, db: Session = Depends
             "approvals": smeta_approval_service.get_approvals(db, smeta_id),
             "costs": costs_list,
             "profitability": profitability,
+            "contractor_payout": contractor_payout,
             "today": date.today().isoformat(),
             "tab_position": settings_service.get_setting(db, "default_tab_position", "top"),
             "profit_display_mode": settings_service.get_setting(db, "profit_display_mode", "embedded"),
@@ -673,6 +676,7 @@ def _pane_context(db: Session, smeta: Smeta, pane: str) -> dict:
     if pane in ("costs", "profit"):
         ctx["costs"] = get_costs_by_smeta(db, smeta.id) or []
         ctx["profitability"] = calculate_profitability(db, smeta.id)
+        ctx["contractor_payout"] = calculate_contractor_payout(db, smeta.id, get_contractor_margin(db))
         return ctx
 
     if pane == "approvals":
@@ -890,7 +894,26 @@ async def smeta_profit_json(smeta_id: int, db: Session = Depends(get_db)):
     if not db.get(Smeta, smeta_id):
         return JSONResponse({"ok": False, "error": "Смета не найдена"}, status_code=404)
     profitability = calculate_profitability(db, smeta_id)
-    return JSONResponse({"ok": True, "profitability": profitability})
+    contractor_payout = calculate_contractor_payout(db, smeta_id, get_contractor_margin(db))
+    return JSONResponse({
+        "ok": True,
+        "profitability": profitability,
+        "contractor_payout": contractor_payout,
+    })
+
+
+@router.get("/smeta/{smeta_id}/contractor-payout")
+async def smeta_contractor_payout_json(
+    smeta_id: int,
+    margin: float = Query(30.0),
+    db: Session = Depends(get_db),
+):
+    """AJAX-расчёт перевода подрядчику при заданной целевой рентабельности."""
+    if not db.get(Smeta, smeta_id):
+        return JSONResponse({"ok": False, "error": "Смета не найдена"}, status_code=404)
+    margin = max(0.0, min(95.0, margin))
+    payout = calculate_contractor_payout(db, smeta_id, margin)
+    return JSONResponse({"ok": True, "contractor_payout": payout})
 
 
 @router.post("/settings/ui")

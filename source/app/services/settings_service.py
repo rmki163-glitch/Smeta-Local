@@ -13,6 +13,7 @@ DEFAULTS = {
     "company_name": "ВЭК СЕРВИС",
     "company_branch": "4074177000",
     "company_email": "mohovm@vekservis.ru",
+    "contractor_margin_percent": "30",
 }
 ALLOWED_TAB_POSITIONS = ("top", "bottom", "left", "right")
 ALLOWED_PROFIT_MODES = ("embedded", "modal")

@@ -57,4 +57,48 @@
         <span>⚠️ <strong>Внимание!</strong> Рентабельность ниже нормативной (10%). Рекомендуется перепроверить безналичные платежи подрядчикам и сократить сопутствующие наличные расходы.</span>
     </div>
     {% endif %}
+
+    <hr class="my-4">
+
+    <div class="card border-primary" id="contractorPayoutCard" data-smeta-id="{{ smeta.id }}">
+        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+            <span>🏗️ Перевод подрядчикам за работы по смете</span>
+            <span class="badge bg-light text-primary">все суммы без НДС</span>
+        </div>
+        <div class="card-body">
+            <div class="row align-items-end g-3">
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label small mb-1" for="contractorMarginInput">Целевая рентабельность</label>
+                    <div class="input-group input-group-sm">
+                        <input type="number" class="form-control" id="contractorMarginInput"
+                               min="0" max="95" step="0.5"
+                               value="{{ contractor_payout.target_margin_percent }}">
+                        <span class="input-group-text">%</span>
+                    </div>
+                    <div class="form-text">по умолчанию 30%, можно изменить</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <div class="card-body p-2 bg-light rounded border">
+                        <small class="text-muted d-block">Выручка без НДС: <span id="payoutRevenue">{{ "{:,.2f}".format(contractor_payout.total_revenue) }}</span> ₽</small>
+                        <small class="text-muted d-block">Лимит на подрядчиков (<span id="payoutMarginLabel">{{ contractor_payout.target_margin_percent }}</span>%): <span id="payoutLimit">{{ "{:,.2f}".format(contractor_payout.payout_limit) }}</span> ₽</small>
+                        <small class="text-muted d-block">Уже в расходах: <span id="payoutExpenses">{{ "{:,.2f}".format(contractor_payout.total_expenses) }}</span> ₽ <span class="text-muted small">(нал {{ "{:,.2f}".format(contractor_payout.cash_expenses) }} + безнал {{ "{:,.2f}".format(contractor_payout.non_cash_expenses) }})</span></small>
+                        <small class="text-muted d-block">Фактическая рентабельность: <span id="payoutActualMargin">{{ contractor_payout.actual_margin_percent }}</span>%</small>
+                    </div>
+                </div>
+                <div class="col-md-5 col-sm-12">
+                    <p class="text-muted mb-1 small text-uppercase fw-bold">Остаток к переводу подрядчикам</p>
+                    <h3 class="mb-0 {% if contractor_payout.contractor_payout >= 0 %}text-success{% else %}text-danger{% endif %}"
+                        id="contractorPayoutValue">{{ "{:,.2f}".format(contractor_payout.contractor_payout) }} ₽</h3>
+                    {% if contractor_payout.contractor_payout < 0 %}
+                    <small class="text-danger">Расходы превысили лимит: фактическая рентабельность ниже целевой {{ contractor_payout.target_margin_percent }}%.</small>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="form-text mt-2">
+                Лимит = Всего по смете (без НДС) − Всего × (Рент% / 100) / 0,83.
+                При этой сумме расходов рентабельность ((Всего − Расход) × 0,83) / Всего равна целевой.
+                Остаток = Лимит − уже внесённые расходы.
+            </div>
+        </div>
+    </div>
 </div>

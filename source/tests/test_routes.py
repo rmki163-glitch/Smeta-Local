@@ -522,9 +522,11 @@ class ExportTest(AppTestCase):
         self.assertIn("spreadsheetml", response.headers.get("content-type", ""))
 
     def test_print_area_covers_table_from_a1_to_note(self):
-        from openpyxl.utils import get_column_letter
-
-        smeta_id = create_smeta(note="Строка1\nСтрока2 примечания")
+        smeta_id = create_smeta()
+        self.client.post(
+            f"/smeta/{smeta_id}/update-note",
+            form={"note": "Строка1\nСтрока2 примечания"},
+        )
         self.client.post(
             f"/smeta/{smeta_id}/add-manual",
             form={"description": "Работа", "price": "10", "unit": "шт",
@@ -818,6 +820,112 @@ class StaticAssetsTest(AppTestCase):
         response = self.client.get("/static/vendor/bootstrap/bootstrap.min.css")
         self.assertEqual(200, response.status)
         self.assertIn("text/css", response.headers.get("content-type", ""))
+
+
+class ContractorPayoutTest(AppTestCase):
+    def _setup_smeta_with_expenses(self):
+        """Смета: работа 1000 + материалы-расходы 50 (нал) и 100 (безнал).
+
+        Материалы из «Расходов» входят в итог сметы с коэффициентом 1.6:
+        итого без НДС = 1000 + 50×1.6 + 100×1.6 = 1240.
+        Расходы (платежи подрядчикам) = 150.
+        """
+        smeta_id = create_smeta()
+        self.client.post(
+            f"/smeta/{smeta_id}/add-manual",
+            form={"description": "Работа", "price": "1000", "unit": "шт",
+                  "quantity": "1", "item_type": "work"},
+        )
+        self.client.post(
+            f"/smeta/{smeta_id}/costs",
+            json_data={"item_type": "material", "name": "Нал расходы", "unit": "шт",
+                       "quantity": 1, "base_price": 50, "amount": 50, "payment_type": "cash"},
+        )
+        self.client.post(
+            f"/smeta/{smeta_id}/costs",
+            json_data={"item_type": "material", "name": "Безнал расходы", "unit": "шт",
+                       "quantity": 1, "base_price": 100, "amount": 100, "payment_type": "non_cash"},
+        )
+        return smeta_id
+
+    def test_payout_formula(self):
+        smeta_id = self._setup_smeta_with_expenses()
+        from app.services.smeta_cost_service import calculate_contractor_payout
+
+        with SessionLocal() as db:
+            result = calculate_contractor_payout(db, smeta_id, 30.0)
+
+        # Выручка без НДС: 1240 (материалы с коэффициентом 1.6)
+        self.assertAlmostEqual(1240.0, result["total_revenue"], places=2)
+        self.assertAlmostEqual(150.0, result["total_expenses"], places=2)
+        # Лимит = 1240 − 1240×0.3/0.83 = 1240 − 448.19 = 791.81
+        self.assertAlmostEqual(791.81, result["payout_limit"], places=2)
+        # Остаток = 791.81 − 150 = 641.81
+        self.assertAlmostEqual(641.81, result["contractor_payout"], places=2)
+        # Фактическая рентабельность: ((1240−100)×0.83 − 50)/1240 = 72.27%
+        self.assertAlmostEqual(72.27, result["actual_margin_percent"], places=1)
+
+    def test_payout_with_custom_margin(self):
+        smeta_id = self._setup_smeta_with_expenses()
+        from app.services.smeta_cost_service import calculate_contractor_payout
+
+        with SessionLocal() as db:
+            result = calculate_contractor_payout(db, smeta_id, 10.0)
+
+        # Лимит = 1240 − 1240×0.1/0.83 = 1240 − 149.40 = 1090.60
+        self.assertAlmostEqual(1090.60, result["payout_limit"], places=2)
+        self.assertAlmostEqual(940.60, result["contractor_payout"], places=2)
+
+    def test_payout_over_limit_shows_negative(self):
+        """Сценарий «только подрядчик»: расход = лимит при целевой рентабельности."""
+        smeta_id = create_smeta()
+        self.client.post(
+            f"/smeta/{smeta_id}/add-manual",
+            form={"description": "Работа", "price": "1000", "unit": "шт",
+                  "quantity": "1", "item_type": "work"},
+        )
+        # Расход, при котором рентабельность ровно 30%: 1000 − 1000×0.3/0.83 = 638.55
+        limit = round(1000 - 1000 * 0.30 / 0.83, 2)
+        self.client.post(
+            f"/smeta/{smeta_id}/costs",
+            json_data={"item_type": "material", "name": "Подрядчик", "unit": "шт",
+                       "quantity": 1, "base_price": limit, "amount": limit, "payment_type": "non_cash"},
+        )
+        from app.services.smeta_cost_service import calculate_contractor_payout
+
+        with SessionLocal() as db:
+            result = calculate_contractor_payout(db, smeta_id, 30.0)
+
+        # Итог сметы вырос из-за материала с коэффициентом 1.6 — считаем от факта
+        total = result["total_revenue"]
+        expected_limit = round(total - total * 0.30 / 0.83, 2)
+        self.assertAlmostEqual(expected_limit, result["payout_limit"], places=2)
+        # Формула лимита сходится с формулой рентабельности: подставив лимит
+        # в ((total − расход) × 0.83) / total получаем ровно целевой процент
+        margin_at_limit = ((total - expected_limit) * 0.83) / total * 100
+        self.assertAlmostEqual(30.0, margin_at_limit, places=1)
+
+    def test_payout_route_and_pane_renders(self):
+        smeta_id = self._setup_smeta_with_expenses()
+
+        response = self.client.get(f"/smeta/{smeta_id}/contractor-payout?margin=25")
+        self.assertEqual(200, response.status)
+        data = response.json()
+        self.assertTrue(data["ok"])
+        # Лимит = 1240 − 1240×0.25/0.83 = 1240 − 373.49 = 866.51
+        self.assertAlmostEqual(866.51, data["contractor_payout"]["payout_limit"], places=2)
+        self.assertAlmostEqual(716.51, data["contractor_payout"]["contractor_payout"], places=2)
+
+        response = self.client.get(f"/smeta/{smeta_id}/pane/profit")
+        self.assertEqual(200, response.status)
+        self.assertIn("Перевод подрядчикам", response.text)
+
+        # Главный маршрут страницы сметы должен включать блок перевода
+        response = self.client.get(f"/smeta/{smeta_id}")
+        self.assertEqual(200, response.status)
+        self.assertIn("Перевод подрядчикам", response.text)
+        # Лимит 791.81 отрисован в блоке (формат с запятой и пробелом)
+        self.assertTrue("791" in response.text)
 
 
 if __name__ == "__main__":

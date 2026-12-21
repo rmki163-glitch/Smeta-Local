@@ -368,3 +368,83 @@ def calculate_profitability(db: Session, smeta_id: int) -> dict:
         "profit_amount": round(profit_amount, 2),
         "profitability_percent": round(profitability_percent, 2),
     }
+
+
+DEFAULT_CONTRACTOR_RATE = 30.0
+
+
+def get_contractor_margin(db: Session) -> float:
+    """Целевая рентабельность по умолчанию (настройка contractor_margin_percent)."""
+    from app.services import settings_service
+
+    raw = settings_service.get_setting(db, "contractor_margin_percent", str(DEFAULT_CONTRACTOR_RATE))
+    try:
+        return max(0.0, min(95.0, float(str(raw).replace(",", "."))))
+    except (TypeError, ValueError):
+        return DEFAULT_CONTRACTOR_RATE
+
+
+def calculate_contractor_payout(db: Session, smeta_id: int, target_margin_percent: float) -> dict:
+    """Лимит расходов при целевой рентабельности (все суммы без НДС).
+
+    Рентабельность считается той же формулой, что и в блоке «Рентабельность»:
+        ((Всего по смете − Расход) × 0.83) / Всего по смете
+    (наличные расходы вычитаются после коэффициента 0.83).
+
+    Отсюда лимит расходов, при котором рентабельность равна целевой:
+        Лимит = Всего − Всего × (Рент% / 100) / 0.83
+    Остаток = Лимит − уже внесённые расходы (расходы = платежи подрядчикам).
+    """
+    smeta = db.get(Smeta, smeta_id)
+    if not smeta:
+        return {
+            "total_revenue": 0.0,
+            "cash_expenses": 0.0,
+            "non_cash_expenses": 0.0,
+            "total_expenses": 0.0,
+            "target_margin_percent": target_margin_percent,
+            "payout_limit": 0.0,
+            "contractor_payout": 0.0,
+            "actual_margin_percent": 0.0,
+        }
+
+    total_without_nds = float(smeta.total_without_nds or 0)
+
+    costs = (
+        db.query(SmetaCost)
+        .filter(
+            SmetaCost.smeta_id == smeta_id,
+            SmetaCost.amount > 0,
+        )
+        .all()
+    )
+
+    cash_expenses = 0.0
+    non_cash_expenses = 0.0
+    for cost in costs:
+        amount = float(cost.amount or 0)
+        if cost.payment_type == "cash":
+            cash_expenses += amount
+        else:
+            non_cash_expenses += amount
+    total_expenses = cash_expenses + non_cash_expenses
+
+    payout_limit = total_without_nds - (total_without_nds * (target_margin_percent / 100.0)) / CASH_RETENTION_RATE
+    payout = payout_limit - total_expenses
+    actual_margin = (
+        ((total_without_nds - non_cash_expenses) * CASH_RETENTION_RATE - cash_expenses)
+        / total_without_nds * 100.0
+        if total_without_nds > 0
+        else 0.0
+    )
+
+    return {
+        "total_revenue": round(total_without_nds, 2),
+        "cash_expenses": round(cash_expenses, 2),
+        "non_cash_expenses": round(non_cash_expenses, 2),
+        "total_expenses": round(total_expenses, 2),
+        "target_margin_percent": round(target_margin_percent, 2),
+        "payout_limit": round(payout_limit, 2),
+        "contractor_payout": round(payout, 2),
+        "actual_margin_percent": round(actual_margin, 2),
+    }

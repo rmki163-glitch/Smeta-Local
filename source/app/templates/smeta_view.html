@@ -467,6 +467,27 @@
         if (!result.ok) { alert(result.error || 'Ошибка пересчёта'); return; }
         await refreshPane('profit');
     });
+
+    /* ---------- Перевод подрядчикам: пересчёт при изменении % ---------- */
+    document.addEventListener('change', async function (e) {
+        const input = e.target.closest('#contractorMarginInput');
+        if (!input || !root.contains(input)) return;
+        const margin = parseFloat(input.value);
+        if (isNaN(margin) || margin < 0 || margin > 95) return;
+        const result = await api('GET', '/smeta/' + SMETA_ID + '/contractor-payout?margin=' + margin);
+        if (!result.ok) return;
+        const p = result.contractor_payout;
+        const fmt = (v) => v.toLocaleString('ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        document.getElementById('payoutRevenue').textContent = fmt(p.total_revenue);
+        document.getElementById('payoutLimit').textContent = fmt(p.payout_limit);
+        document.getElementById('payoutExpenses').textContent = fmt(p.total_expenses);
+        document.getElementById('payoutActualMargin').textContent = p.actual_margin_percent;
+        document.getElementById('payoutMarginLabel').textContent = p.target_margin_percent;
+        const valueEl = document.getElementById('contractorPayoutValue');
+        valueEl.textContent = fmt(p.contractor_payout) + ' ₽';
+        valueEl.classList.toggle('text-success', p.contractor_payout >= 0);
+        valueEl.classList.toggle('text-danger', p.contractor_payout < 0);
+    });
 })();
 </script>
 

@@ -5,10 +5,20 @@ param(
 )
 Set-Location $PSScriptRoot
 
+# Version guard: show last release and refuse reused numbers
+git fetch origin --tags --quiet 2>$null
+$last = git tag -l "v*" | ForEach-Object { $_ -replace '^v','' } | ForEach-Object { $v = $null; [version]::TryParse($_, [ref]$v) | Out-Null; $v } | Sort-Object | Select-Object -Last 1
+if ($last) { Write-Host "Last released version: v$last" }
+if (git tag -l "v$Version") { throw "Version v$Version already exists - choose a newer one (last: v$last)" }
+
 # 0. Rebuild exe from source (with -Build flag)
 if ($Build) {
     $running = Get-Process | Where-Object { $_.Path -like "$PSScriptRoot\*" }
-    if ($running) { throw "CLOSE THE RUNNING APP FIRST: " + (($running | Select-Object -ExpandProperty Name) -join ", ") }
+    if ($running) {
+        Write-Host "Closing running app: $(($running | Select-Object -ExpandProperty Name) -join ', ') ..."
+        $running | Stop-Process -Force
+        Start-Sleep -Seconds 2
+    }
     Push-Location source
     if (Test-Path .\.venv\Scripts\python.exe) {
         .\.venv\Scripts\python.exe -m PyInstaller build.spec --noconfirm
