@@ -474,6 +474,27 @@ class SmetaExporter:
         lines_count = note_text.count("\n") + 1
         ws.row_dimensions[note_row].height = max(45, lines_count * 18)
 
+    def _last_content_row(self, ws) -> int:
+        """Последняя содержательная строка: конец примечания, итогов или данных.
+
+        Примечание ищется как последняя строка с текстом в колонке A после
+        заголовка данных; если примечания нет — конец блока итогов
+        («ИТОГО ВСЕГО С НДС»); если и итогов нет — последняя строка позиций.
+        """
+        last = self.start_row
+        for r in range(self.start_row, ws.max_row + 1):
+            a = ws.cell(row=r, column=1).value
+            s = ws.cell(row=r, column=19).value
+            if (a is not None and str(a).strip()) or (s is not None and str(s).strip()):
+                last = r
+        return last
+
+    def _apply_print_area(self, ws) -> None:
+        """Область печати — вся заполненная таблица: от A1 до конца содержимого."""
+        last = self._last_content_row(ws)
+        ws.print_area = f"A1:S{last}"
+        ws.print_options.horizontalCentered = True
+
     def export(self, db: Session, smeta_id: int) -> str:
         smeta = (
             db.query(Smeta)
@@ -520,6 +541,7 @@ class SmetaExporter:
             self._fill_positions(ws, items, contract_number, company)
             self._fill_totals(ws, smeta, items)
             self._fill_note(ws, smeta)
+            self._apply_print_area(ws)
 
             wb.save(output_path)
             logger.info(f"Смета экспортирована: {output_path}")

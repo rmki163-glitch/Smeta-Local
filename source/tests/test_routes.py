@@ -521,6 +521,46 @@ class ExportTest(AppTestCase):
         self.assertTrue(response.body.startswith(b"PK"))
         self.assertIn("spreadsheetml", response.headers.get("content-type", ""))
 
+    def test_print_area_covers_table_from_a1_to_note(self):
+        from openpyxl.utils import get_column_letter
+
+        smeta_id = create_smeta(note="Строка1\nСтрока2 примечания")
+        self.client.post(
+            f"/smeta/{smeta_id}/add-manual",
+            form={"description": "Работа", "price": "10", "unit": "шт",
+                  "quantity": "2", "item_type": "work"},
+        )
+        out = Path(tempfile.mkdtemp(prefix="smeta-print-area-"))
+        with SessionLocal() as db:
+            path = SmetaExporter(EXCEL_TEMPLATE_PATH, out).export(db, smeta_id)
+        wb = load_workbook(path)
+        ws = wb.active
+
+        # Область печати задана и начинается с A1
+        self.assertTrue(ws.print_area)
+        self.assertIn("A1", str(ws.print_area).replace("$", ""))
+
+        # Правая граница — колонка S (19)
+        self.assertIn("S", str(ws.print_area).replace("$", "").upper())
+
+        # Нижняя граница — не выше строки примечания и покрывает итоги
+        note_row = None
+        totals_row = None
+        for r in range(1, ws.max_row + 1):
+            val = str(ws.cell(row=r, column=1).value or "")
+            if "ИТОГО ВСЕГО С НДС" in val.upper():
+                totals_row = r
+            if "Строка1" in val:
+                note_row = r
+        self.assertIsNotNone(totals_row)
+        area = str(ws.print_area).replace("$", "")
+        last_area_row = int("".join(ch for ch in area.split(":")[1] if ch.isdigit()))
+        self.assertGreaterEqual(last_area_row, totals_row)
+        if note_row:
+            self.assertGreaterEqual(last_area_row, note_row)
+        # И не тянет на десятки пустых строк ниже
+        self.assertLessEqual(last_area_row, max(totals_row, note_row or 0) + 2)
+
 
 class UtilsPageTest(AppTestCase):
     def test_page_renders(self):
