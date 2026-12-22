@@ -20,6 +20,13 @@ engine = create_engine(DATABASE_URL, connect_args=_connect_args)
 @event.listens_for(Engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
     if DATABASE_URL.startswith("sqlite"):
+        # Регистронезависимый поиск по кириллице: штатный lower() SQLite
+        # знает только ASCII, поэтому «спуск» не находил «СПУСК»
+        dbapi_connection.create_function(
+            "smeta_lower", 1,
+            lambda value: value.lower() if isinstance(value, str) else value,
+            deterministic=True,
+        )
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         # WAL-журнал: устойчивость к одновременным чтению и записи

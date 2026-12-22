@@ -507,6 +507,144 @@ class TarifFilterTest(AppTestCase):
         self.assertEqual(200, response.status)
         self.assertIn("Некорректное значение", response.text)
 
+    _tarif_line_counter = 0
+
+    def _add_tarif_with(self, contract_number):
+        from app.models import Tarif
+
+        TarifFilterTest._tarif_line_counter += 1
+        line = f"T-X{TarifFilterTest._tarif_line_counter:04d}"
+        with SessionLocal() as db:
+            db.add(Tarif(
+                catalog_line=line,
+                contract_number=contract_number,
+                description="Тестовая позиция договор",
+                price=10, unit="шт", nds_rate="7", currency="RUR",
+            ))
+            db.commit()
+
+    def test_contract_dropdown_lists_contracts_and_empty_option(self):
+        self._add_tarif_with("№01/846 от 21.09.2021")
+        response = self.client.get("/tarif")
+        self.assertEqual(200, response.status)
+        self.assertIn("contractNumberSelect", response.text)
+        self.assertIn("— без договора —", response.text)
+        self.assertIn("№01/846 от 21.09.2021", response.text)
+        self.assertIn("№ТОИР-1 от 01.01.2026", response.text)
+
+    def test_contract_select_filters_exact_match(self):
+        self._add_tarif_with("№01/846 от 21.09.2021")
+        response = self.client.get("/tarif", query={"contract_number": "№01/846 от 21.09.2021"})
+        self.assertEqual(200, response.status)
+        self.assertIn("Тестовая позиция договор", response.text)
+        self.assertNotIn("Позиция НДС 7", response.text)
+        self.assertNotIn("Позиция НДС 0", response.text)
+
+    def test_contract_select_none_option_shows_empty_only(self):
+        self._add_tarif_with("")
+        response = self.client.get("/tarif", query={"contract_number": "__none__"})
+        self.assertEqual(200, response.status)
+        self.assertIn("Тестовая позиция договор", response.text)
+        self.assertNotIn("Позиция НДС 7", response.text)
+        self.assertNotIn("Позиция НДС 0", response.text)
+
+    def test_results_sorted_by_contract_then_category(self):
+        from app.models import Tarif
+
+        with SessionLocal() as db:
+            db.add_all([
+                Tarif(catalog_line="T-S3", contract_number="№Б", category="Категория 2",
+                      description="Яблоко", price=10, unit="шт", nds_rate="7", currency="RUR"),
+                Tarif(catalog_line="T-S1", contract_number="№А", category="Категория 2",
+                      description="Апельсин", price=10, unit="шт", nds_rate="7", currency="RUR"),
+                Tarif(catalog_line="T-S2", contract_number="№А", category="Категория 1",
+                      description="Банан", price=10, unit="шт", nds_rate="7", currency="RUR"),
+            ])
+            db.commit()
+
+        response = self.client.get("/tarif", query={"contract_number": "№А"})
+        self.assertEqual(200, response.status)
+        # Только №А, внутри: сначала Категория 1 (Банан), затем Категория 2 (Апельсин)
+        rows = response.text
+        self.assertIn("Банан", rows)
+        self.assertIn("Апельсин", rows)
+        self.assertNotIn("Яблоко", rows)
+        self.assertLess(rows.index("Банан"), rows.index("Апельсин"))
+
+        # Без фильтров сортировка тоже применяется (№А раньше №Б)
+        response = self.client.get("/tarif")
+        self.assertEqual(200, response.status)
+        rows = response.text
+        self.assertLess(rows.index("Апельсин"), rows.index("Яблоко"))
+
+    def test_categories_adapt_to_selected_contract(self):
+        from app.models import Tarif
+
+        with SessionLocal() as db:
+            db.add_all([
+                Tarif(catalog_line="T-C1", contract_number="№А", category="Каталог А1",
+                      description="Работа А1", price=10, unit="шт", nds_rate="7", currency="RUR"),
+                Tarif(catalog_line="T-C2", contract_number="№Б", category="Каталог Б1",
+                      description="Работа Б1", price=10, unit="шт", nds_rate="7", currency="RUR"),
+            ])
+            db.commit()
+
+        # При выборе №А в списке категорий не должно быть категорий №Б
+        response = self.client.get("/tarif", query={"contract_number": "№А"})
+        self.assertEqual(200, response.status)
+        self.assertIn("Каталог А1", response.text)
+        self.assertNotIn("Каталог Б1", response.text)
+
+        # Без договора — полный список категорий
+        response = self.client.get("/tarif")
+        self.assertEqual(200, response.status)
+        self.assertIn("Каталог А1", response.text)
+        self.assertIn("Каталог Б1", response.text)
+
+    def test_lm_code_filter(self):
+        from app.models import Tarif
+
+        with SessionLocal() as db:
+            db.add(Tarif(catalog_line="T-LM1", contract_number="№А",
+                         description="Позиция с кодом", lm_code="1583349918",
+                         price=10, unit="шт", nds_rate="7", currency="RUR"))
+            db.commit()
+
+        # Полный код
+        response = self.client.get("/tarif", query={"lm_code": "1583349918"})
+        self.assertEqual(200, response.status)
+        self.assertIn("Позиция с кодом", response.text)
+        # Часть кода
+        response = self.client.get("/tarif", query={"lm_code": "3349918"})
+        self.assertEqual(200, response.status)
+        self.assertIn("Позиция с кодом", response.text)
+        # Несуществующий код
+        response = self.client.get("/tarif", query={"lm_code": "999999"})
+        self.assertEqual(200, response.status)
+        self.assertNotIn("Позиция с кодом", response.text)
+
+    def test_description_search_is_case_insensitive_for_cyrillic(self):
+        from app.models import Tarif
+
+        with SessionLocal() as db:
+            db.add(Tarif(catalog_line="T-CI1", contract_number="№А",
+                         description="СПУСК или подъем короны люстры",
+                         price=10, unit="шт", nds_rate="7", currency="RUR"))
+            db.add(Tarif(catalog_line="T-CI2", contract_number="№А",
+                         description="спуск короны люстры",
+                         price=10, unit="шт", nds_rate="7", currency="RUR"))
+            db.commit()
+
+        # Запрос в нижнем регистре находит позицию с ЗАГЛАВНЫМИ
+        response = self.client.get("/tarif", query={"description": "спуск или подъем"})
+        self.assertEqual(200, response.status)
+        self.assertIn("СПУСК или подъем короны", response.text)
+
+        # Запрос с заглавной находит позицию в нижнем регистре
+        response = self.client.get("/tarif", query={"description": "Спуск короны"})
+        self.assertEqual(200, response.status)
+        self.assertIn("спуск короны люстры", response.text)
+
 
 class ExportTest(AppTestCase):
     def test_export_returns_xlsx(self):

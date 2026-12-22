@@ -93,9 +93,19 @@
     <div class="card-body collapse show" id="filterCollapse">
         <form method="get" action="/tarif">
             <div class="row">
-                <div class="col-md-4 mb-2">
-                    <label class="form-label">Категория</label>
-                    <select name="category" class="form-select">
+                <div class="col-md-6 mb-2">
+                    <label class="form-label fw-bold">1. № договора</label>
+                    <select name="contract_number" class="form-select" id="contractNumberSelect">
+                        <option value="">— любой —</option>
+                        <option value="{{ no_contract_value }}" {% if filters.contract_number == no_contract_value %}selected{% endif %}>— без договора —</option>
+                        {% for num in contracts %}
+                        <option value="{{ num }}" {% if filters.contract_number == num %}selected{% endif %}>{{ num }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6 mb-2">
+                    <label class="form-label fw-bold">2. Категория</label>
+                    <select name="category" class="form-select" id="categorySelect">
                         <option value="">— любая —</option>
                         {% for cat in categories %}
                         <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>
@@ -103,28 +113,50 @@
                         </option>
                         {% endfor %}
                     </select>
+                    <div class="form-text">список зависит от выбранного договора</div>
                 </div>
-                <div class="col-md-4 mb-2">
+            </div>
+            <div class="row">
+                <div class="col-md-3 mb-2">
                     <label class="form-label">Описание каталога</label>
-                    <input type="text" name="catalog_description" class="form-control" 
+                    <input type="text" name="catalog_description" class="form-control"
                            placeholder="Например: газон" value="{{ filters.catalog_description }}">
                 </div>
-                <div class="col-md-4 mb-2">
+                <div class="col-md-3 mb-2">
                     <label class="form-label">Описание позиции</label>
-                    <input type="text" name="description" class="form-control" 
+                    <input type="text" name="description" class="form-control"
                            placeholder="Поиск по описанию" value="{{ filters.description or '' }}">
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">Код позиции LM</label>
+                    <input type="text" name="lm_code" class="form-control"
+                           placeholder="Например: 1583349" value="{{ filters.lm_code or '' }}">
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">Ставка НДС</label>
+                    <select name="nds_rate" class="form-select">
+                        <option value="">— любая —</option>
+                        <option value="0" {% if filters.nds_rate == '0' %}selected{% endif %}>0% (Без НДС)</option>
+                        <option value="7" {% if filters.nds_rate == '7' %}selected{% endif %}>7%</option>
+                        <option value="20" {% if filters.nds_rate == '20' %}selected{% endif %}>20%</option>
+                    </select>
                 </div>
             </div>
             <div class="row">
                 <div class="col-md-3 mb-2">
                     <label class="form-label">Цена от</label>
-                    <input type="number" name="price_from" class="form-control" step="0.01" 
+                    <input type="number" name="price_from" class="form-control" step="0.01"
                            placeholder="0.00" value="{{ filters.price_from }}">
                 </div>
                 <div class="col-md-3 mb-2">
                     <label class="form-label">Цена до</label>
-                    <input type="number" name="price_to" class="form-control" step="0.01" 
+                    <input type="number" name="price_to" class="form-control" step="0.01"
                            placeholder="999999.99" value="{{ filters.price_to }}">
+                </div>
+                <div class="col-md-3 mb-2">
+                    <label class="form-label">№ каталога и строки</label>
+                    <input type="text" name="catalog_line" class="form-control"
+                           placeholder="Например: 1583349" value="{{ filters.catalog_line or '' }}">
                 </div>
                 <div class="col-md-3 mb-2">
                     <label class="form-label">Единица измерения</label>
@@ -137,15 +169,6 @@
                         <option value="час" {% if filters.unit == 'час' %}selected{% endif %}>час</option>
                         <option value="комплект" {% if filters.unit == 'комплект' %}selected{% endif %}>комплект</option>
                         <option value="услуга" {% if filters.unit == 'услуга' %}selected{% endif %}>услуга</option>
-                    </select>
-                </div>
-                <div class="col-md-3 mb-2">
-                    <label class="form-label">Ставка НДС</label>
-                    <select name="nds_rate" class="form-select">
-                        <option value="">— любая —</option>
-                        <option value="0" {% if filters.nds_rate == '0' %}selected{% endif %}>0% (Без НДС)</option>
-                        <option value="7" {% if filters.nds_rate == '7' %}selected{% endif %}>7%</option>
-                        <option value="20" {% if filters.nds_rate == '20' %}selected{% endif %}>20%</option>
                     </select>
                 </div>
             </div>
@@ -171,6 +194,8 @@
                 <th>№ каталога</th>
                 <th>Категория</th>
                 <th>Описание позиции</th>
+                <th>№ договора</th>
+                <th>Код LM</th>
                 <th>Ед. изм.</th>
                 <th>Цена (без НДС)</th>
                 <th>НДС</th>
@@ -184,6 +209,8 @@
                 <td><strong>{{ item.catalog_line }}</strong></td>
                 <td>{{ item.category }}</td>
                 <td>{{ (item.description or '')[:80] }}{% if (item.description or '')|length > 80 %}...{% endif %}</td>
+                <td>{{ item.contract_number or '—' }}</td>
+                <td>{{ item.lm_code or '—' }}</td>
                 <td>{{ item.unit }}</td>
                 <td><strong>{{ "{:,.2f}".format(item.price or 0) }}</strong> ₽</td>
                 <td>{{ item.nds_rate | format_nds }}</td>
@@ -205,5 +232,44 @@
     {% endif %}
 </div>
 {% endif %}
+
+<script>
+(function () {
+    const contractSelect = document.getElementById('contractNumberSelect');
+    const categorySelect = document.getElementById('categorySelect');
+    if (!contractSelect || !categorySelect) return;
+
+    const selectedCategory = "{{ filters.category }}";
+
+    contractSelect.addEventListener('change', async function () {
+        const params = new URLSearchParams();
+        params.set('contract_number', this.value);
+        const result = await fetch('/tarif/categories?' + params.toString())
+            .then(r => r.json())
+            .catch(() => null);
+        if (!result || !result.ok) return;
+
+        // Сохраняем выбор категории, если она есть в новом списке
+        categorySelect.innerHTML = '';
+        const anyOption = document.createElement('option');
+        anyOption.value = '';
+        anyOption.textContent = '— любая —';
+        categorySelect.appendChild(anyOption);
+
+        for (const cat of result.categories) {
+            const opt = document.createElement('option');
+            opt.value = cat;
+            opt.textContent = cat;
+            if (cat === selectedCategory) opt.selected = true;
+            categorySelect.appendChild(opt);
+        }
+
+        // Если прежняя категория не входит в новый договор — сбрасываем выбор
+        if (selectedCategory && !result.categories.includes(selectedCategory)) {
+            categorySelect.value = '';
+        }
+    });
+})();
+</script>
 
 {% endblock %}

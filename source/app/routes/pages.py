@@ -13,7 +13,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Request, Form, Query, Depends, Body, File, UploadFile
 from fastapi.responses import RedirectResponse, FileResponse, JSONResponse
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import case, cast, Float
+from sqlalchemy import case, cast, Float, func
 
 from app.config import templates
 from app.db import get_db
@@ -367,12 +367,25 @@ async def tarif_page(
     price_to: str = Query(None),
     unit: str = Query(None),
     nds_rate: str = Query(None),
+    contract_number: str = Query(None),
+    lm_code: str = Query(None),
+    catalog_line: str = Query(None),
     msg: str = Query(None),
     msg_type: str = Query(None),
     db: Session = Depends(get_db),
 ):
+    NO_CONTRACT = "__none__"
+
     stats = {"tarif_count": db.query(Tarif).count()}
     categories = tarif_service.get_unique_categories(db)
+    # Категории подстраиваются под выбранный договор (или полный список)
+    if (contract_number or "").strip() and (contract_number or "").strip() != NO_CONTRACT:
+        categories = tarif_service.get_unique_categories_by_contract(db, contract_number.strip())
+    contracts = [
+        row[0]
+        for row in db.query(Tarif.contract_number).distinct().order_by(Tarif.contract_number)
+        if row[0] and row[0].strip()
+    ]
 
     errors: list = []
     pf = _optional_float(price_from, "цена «от»", errors)
@@ -382,11 +395,16 @@ async def tarif_page(
         msg = "Некорректное значение: " + ", ".join(errors)
         msg_type = "danger"
 
+    contract_query = (contract_number or "").strip()
+
     has_filters = bool(
         (category and category.strip())
         or (catalog_description and catalog_description.strip())
         or (description and description.strip())
+        or (lm_code and lm_code.strip())
+        or (catalog_line and catalog_line.strip())
         or (unit and unit.strip())
+        or contract_query
         or pf is not None
         or pt is not None
         or nds_val is not None
@@ -397,9 +415,24 @@ async def tarif_page(
         if category and category.strip():
             query = query.filter(Tarif.category == category.strip())
         if catalog_description and catalog_description.strip():
-            query = query.filter(Tarif.catalog_description.ilike(f"%{catalog_description.strip()}%"))
+            pattern = f"%{catalog_description.strip()}%"
+            query = query.filter(
+                func.smeta_lower(Tarif.catalog_description).like(func.smeta_lower(pattern))
+            )
         if description and description.strip():
-            query = query.filter(Tarif.description.ilike(f"%{description.strip()}%"))
+            pattern = f"%{description.strip()}%"
+            query = query.filter(
+                func.smeta_lower(Tarif.description).like(func.smeta_lower(pattern))
+            )
+        if lm_code and lm_code.strip():
+            # Код позиции LM: регистронезависимый поиск по подстроке
+            pattern = f"%{lm_code.strip()}%"
+            query = query.filter(
+                func.smeta_lower(Tarif.lm_code).like(func.smeta_lower(pattern))
+            )
+        if catalog_line and catalog_line.strip():
+            # № каталога и строки: поиск по подстроке (обычно цифры)
+            query = query.filter(Tarif.catalog_line.like(f"%{catalog_line.strip()}%"))
         if pf is not None:
             query = query.filter(Tarif.price >= pf)
         if pt is not None:
@@ -409,15 +442,44 @@ async def tarif_page(
         if nds_val is not None:
             # В каталоге ставка хранится как текст («7», «7.0»), сравниваем численно
             query = query.filter(cast(Tarif.nds_rate, Float) == nds_val)
-        items = query.limit(500).all()
+        if contract_query == NO_CONTRACT:
+            # Пункт «без договора»: позиции с пустым номером
+            query = query.filter(
+                (Tarif.contract_number.is_(None)) | (Tarif.contract_number == "")
+            )
+        elif contract_query:
+            # Конкретный номер из выпадающего списка — точное совпадение
+            query = query.filter(Tarif.contract_number == contract_query)
+        items = (
+            query.order_by(
+                Tarif.contract_number,
+                Tarif.category,
+                Tarif.description,
+                Tarif.catalog_line,
+            )
+            .limit(500)
+            .all()
+        )
     else:
-        items = db.query(Tarif).limit(50).all()
+        items = (
+            db.query(Tarif)
+            .order_by(
+                Tarif.contract_number,
+                Tarif.category,
+                Tarif.description,
+                Tarif.catalog_line,
+            )
+            .limit(50)
+            .all()
+        )
 
     return templates.TemplateResponse(
         request, "tarif.html",
         {
             "items": items,
             "categories": categories,
+            "contracts": contracts,
+            "no_contract_value": NO_CONTRACT,
             "stats": stats,
             "nds_rates": db.query(NdsRate).all(),
             "filters": {
@@ -428,12 +490,30 @@ async def tarif_page(
                 "price_to": price_to or "",
                 "unit": unit or "",
                 "nds_rate": nds_rate or "",
+                "contract_number": contract_query,
+                "lm_code": lm_code or "",
+                "catalog_line": catalog_line or "",
             },
             "has_filters": has_filters,
             "msg": msg,
             "msg_type": msg_type,
         },
     )
+
+
+@router.get("/tarif/categories")
+async def tarif_categories_api(
+    contract_number: str = Query(""),
+    db: Session = Depends(get_db),
+):
+    """AJAX: категории каталога под выбранный договор (для фильтра Тарифа)."""
+    NO_CONTRACT = "__none__"
+    contract_query = (contract_number or "").strip()
+    if not contract_query or contract_query == NO_CONTRACT:
+        cats = tarif_service.get_unique_categories(db)
+    else:
+        cats = tarif_service.get_unique_categories_by_contract(db, contract_query)
+    return JSONResponse({"ok": True, "categories": cats})
 
 
 def _clear_tarif_catalog(db: Session) -> int:
