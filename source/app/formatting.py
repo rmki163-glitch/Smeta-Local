@@ -25,14 +25,31 @@ def format_date(value: Any) -> str:
     return str(value)
 
 
+def nds_rate_int(value: Any) -> int:
+    """Ставка НДС целым числом: Decimal('7.00')/'7.0'/'7%' -> 7.
+
+    Единый стандарт вывода ставки: целые числа (5, 7, 20), 0 — без НДС.
+    """
+    if value is None:
+        return 0
+    if isinstance(value, str):
+        text = value.strip().rstrip("%").replace(",", ".")
+    else:
+        text = str(value).strip().rstrip("%").replace(",", ".")
+    try:
+        return int(float(text))
+    except (TypeError, ValueError):
+        return 0
+
+
 def format_nds(value: Any) -> str:
-    """Ставка НДС: 20 -> '20%', 0 -> 'Без НДС'"""
+    """Ставка НДС: 20 -> '20%', 0 -> 'Без НДС' (целые числа + знак %)."""
     if value is None:
         return "—"
     try:
-        rate = float(value)
+        rate = nds_rate_int(value)
         if rate == 0:
             return "Без НДС"
-        return f"{rate:g}%"
+        return f"{rate}%"
     except (TypeError, ValueError):
         return str(value)

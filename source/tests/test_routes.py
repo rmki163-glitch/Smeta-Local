@@ -11,7 +11,32 @@ from support import (
 )
 from app.config import EXCEL_TEMPLATE_PATH
 from app.routes import pages
+from app.formatting import format_nds, nds_rate_int
 from app.services.export_service import SmetaExporter
+
+
+class NdsFormatTest(unittest.TestCase):
+    """Единый стандарт вывода ставки НДС: целое число, 0 — «Без НДС»."""
+
+    def test_nds_rate_int_normalizes_all_representations(self):
+        from decimal import Decimal
+
+        self.assertEqual(7, nds_rate_int(Decimal("7.00")))
+        self.assertEqual(7, nds_rate_int("7.0"))
+        self.assertEqual(7, nds_rate_int("7"))
+        self.assertEqual(7, nds_rate_int("7%"))
+        self.assertEqual(20, nds_rate_int(20.0))
+        self.assertEqual(5, nds_rate_int("5,0%"))
+        self.assertEqual(0, nds_rate_int("0.0"))
+        self.assertEqual(0, nds_rate_int(None))
+        self.assertEqual(0, nds_rate_int("мусор"))
+
+    def test_format_nds_outputs_integer_percent(self):
+        self.assertEqual("7%", format_nds(Decimal("7.00")))
+        self.assertEqual("7%", format_nds("7.0"))
+        self.assertEqual("20%", format_nds(20))
+        self.assertEqual("Без НДС", format_nds("0.0"))
+        self.assertEqual("—", format_nds(None))
 
 
 def _smeta_row(smeta_id):
@@ -506,6 +531,13 @@ class TarifFilterTest(AppTestCase):
         response = self.client.get("/tarif", query={"nds_rate": "abc"})
         self.assertEqual(200, response.status)
         self.assertIn("Некорректное значение", response.text)
+
+    def test_dogovory_page_shows_integer_nds_percent(self):
+        """Регрессия:Decimal('7.00') рисовал '7.00%' вместо '7%'."""
+        response = self.client.get("/dogovory")
+        self.assertEqual(200, response.status)
+        self.assertIn("7% (7%)", response.text)
+        self.assertNotIn("7.00%", response.text)
 
     _tarif_line_counter = 0
 

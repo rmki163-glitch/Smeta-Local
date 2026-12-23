@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models import Smeta, SmetaItem, Dogovor
 from app.config import EXCEL_TEMPLATE_PATH, EXPORTS_DIR
+from app.formatting import nds_rate_int
 from app.services.settings_service import get_setting
 
 logger = logging.getLogger(__name__)
@@ -337,7 +338,7 @@ class SmetaExporter:
 
             # 16: Ставка НДС
             c16 = ws.cell(row=row, column=16)
-            c16.value = item.nds_rate or "7"
+            c16.value = nds_rate_int(item.nds_rate) if item.nds_rate else 7
             c16.alignment = align_center
             c16.border = thin_border
 
@@ -364,13 +365,13 @@ class SmetaExporter:
         """Записывает блок итогов сразу после последней позиции."""
         nds_rate = 7
         if smeta.dogovor and smeta.dogovor.nds_rate:
-            nds_rate = float(smeta.dogovor.nds_rate.rate)
+            nds_rate = nds_rate_int(smeta.dogovor.nds_rate.rate)
 
         totals = [
             ("ИТОГО РАБОТА", self._fmt_num(smeta.total_work)),
             ("ИТОГО МАТЕРИАЛ", self._fmt_num(smeta.total_material)),
             ("ИТОГО ВСЕГО БЕЗ НДС", self._fmt_num(smeta.total_without_nds)),
-            (f"НДС {nds_rate}%", self._fmt_num(smeta.nds_amount)),
+            (f"НДС {nds_rate:g}%", self._fmt_num(smeta.nds_amount)),
             ("ИТОГО ВСЕГО С НДС", self._fmt_num(smeta.total_with_nds)),
         ]
 

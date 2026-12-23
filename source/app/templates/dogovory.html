@@ -24,7 +24,7 @@
             <td>{{ item.contractor_name }}</td>
             <td>{{ item.contractor_branch }}</td>
             <td>{{ item.contractor_email }}</td>
-            <td>{{ item.nds_rate.rate }}% ({{ item.nds_rate.description }})</td>
+            <td>{{ item.nds_rate.rate | nds_rate_int }}% ({{ item.nds_rate.description }})</td>
             <td>
                 <div class="d-flex gap-2">
                     <a href="/dogovory/{{ item.id }}/edit" class="btn btn-sm btn-primary">✏️ Изменить</a>
