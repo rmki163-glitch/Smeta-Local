@@ -32,6 +32,8 @@ class NdsFormatTest(unittest.TestCase):
         self.assertEqual(0, nds_rate_int("мусор"))
 
     def test_format_nds_outputs_integer_percent(self):
+        from decimal import Decimal
+
         self.assertEqual("7%", format_nds(Decimal("7.00")))
         self.assertEqual("7%", format_nds("7.0"))
         self.assertEqual("20%", format_nds(20))
@@ -932,7 +934,7 @@ class UtilsPageTest(AppTestCase):
             }
         finally:
             con.close()
-        self.assertEqual(3, version)
+        self.assertEqual(4, version)
         self.assertIn("sent_date", columns)
         self.assertNotIn("approved_date", columns)
 
@@ -1078,7 +1080,7 @@ class ContractorPayoutTest(AppTestCase):
     def test_payout_route_and_pane_renders(self):
         smeta_id = self._setup_smeta_with_expenses()
 
-        response = self.client.get(f"/smeta/{smeta_id}/contractor-payout?margin=25")
+        response = self.client.get(f"/smeta/{smeta_id}/contractor-payout", query={"margin": "25"})
         self.assertEqual(200, response.status)
         data = response.json()
         self.assertTrue(data["ok"])

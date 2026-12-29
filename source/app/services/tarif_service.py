@@ -8,7 +8,7 @@ from typing import List
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, false as sqlalchemy_false
 
-from app.models import Tarif
+from app.models import Tarif, Zakazchik, CatalogGroup
 
 
 def _contract_variants(contract_number: str) -> set:
@@ -110,8 +110,14 @@ def search_tarif_by_contract(
     price_to: float = None,
     price_exact: float = None,
     limit: int = 100,
+    group_codes: list = None,
 ) -> List[Tarif]:
-    """Поиск по тарифу с жёсткой фильтрацией по конкретному договору"""
+    """Поиск по тарифу с жёсткой фильтрацией по договору.
+
+    group_codes — активные коды групп доступа заказчика сметы. Если заданы,
+    дополнительно фильтруем: catalog_group IN (коды). Если не заданы —
+    показываем все позиции договора (заказчику группы ещё не назначены).
+    """
     query = db.query(Tarif)
 
     variants = _contract_variants(contract_number)
@@ -119,6 +125,9 @@ def search_tarif_by_contract(
         query = query.filter(Tarif.contract_number.in_(variants))
     else:
         query = query.filter(sqlalchemy_false())
+
+    if group_codes:
+        query = query.filter(Tarif.catalog_group.in_(group_codes))
 
     if category and category.strip():
         query = query.filter(Tarif.category == category.strip())
@@ -136,3 +145,76 @@ def search_tarif_by_contract(
         query = query.filter(Tarif.price == price_exact)
 
     return query.order_by(Tarif.id).limit(limit).all()
+
+
+def zakazchik_group_codes(db: Session, zakazchik_id: int) -> List[str]:
+    """Активные коды групп доступа заказчика."""
+    zakazchik = db.get(Zakazchik, zakazchik_id)
+    if not zakazchik:
+        return []
+    return [g.code for g in zakazchik.catalog_groups if g.is_active]
+
+
+def search_tarif_by_zakazchik(
+    db: Session,
+    zakazchik_id: int,
+    category: str = None,
+    contract_number: str = None,
+    catalog_description: str = None,
+    description: str = None,
+    lm_code: str = None,
+    catalog_line: str = None,
+    price_from: float = None,
+    price_to: float = None,
+    nds_rate: float = None,
+    limit: int = 500,
+) -> List[Tarif]:
+    """Все расценки заказчика: catalog_group входит в любую из его групп.
+
+    У заказчика без групп — пустой результат (вызывающий код решает,
+    что показать).
+    """
+    from sqlalchemy import cast, Float
+
+    codes = zakazchik_group_codes(db, zakazchik_id)
+    if not codes:
+        return []
+
+    query = db.query(Tarif).filter(Tarif.catalog_group.in_(codes))
+    if category and category.strip():
+        query = query.filter(Tarif.category == category.strip())
+    if contract_number and contract_number.strip():
+        if contract_number.strip() == "__none__":
+            query = query.filter(
+                (Tarif.contract_number.is_(None)) | (Tarif.contract_number == "")
+            )
+        else:
+            query = query.filter(Tarif.contract_number == contract_number.strip())
+    if catalog_description and catalog_description.strip():
+        query = query.filter(
+            Tarif.catalog_description.ilike(f"%{catalog_description.strip()}%")
+        )
+    if description and description.strip():
+        query = query.filter(Tarif.description.ilike(f"%{description.strip()}%"))
+    if lm_code and lm_code.strip():
+        query = query.filter(Tarif.lm_code.ilike(f"%{lm_code.strip()}%"))
+    if catalog_line and catalog_line.strip():
+        query = query.filter(Tarif.catalog_line.like(f"%{catalog_line.strip()}%"))
+    if price_from is not None:
+        query = query.filter(Tarif.price >= price_from)
+    if price_to is not None:
+        query = query.filter(Tarif.price <= price_to)
+    if nds_rate is not None:
+        query = query.filter(cast(Tarif.nds_rate, Float) == nds_rate)
+
+    return (
+        query.order_by(
+            Tarif.catalog_group,
+            Tarif.contract_number,
+            Tarif.category,
+            Tarif.description,
+            Tarif.catalog_line,
+        )
+        .limit(limit)
+        .all()
+    )

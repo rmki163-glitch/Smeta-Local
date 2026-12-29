@@ -50,18 +50,67 @@
             
             <div class="mb-3">
                 <label class="form-label">Адрес</label>
-                <textarea name="address" class="form-control" rows="2" 
+                <textarea name="address" class="form-control" rows="2"
                           placeholder="Полный адрес заказчика">{{ zakazchik.address if zakazchik else '' }}</textarea>
             </div>
         </div>
     </div>
-    
+
+    <div class="card mb-3">
+        <div class="card-header bg-primary text-white">Группы доступа каталога</div>
+        <div class="card-body">
+            <div class="form-text mb-2">
+                Города/объекты, расценки которых показывать этому заказчику при
+                поиске в смете. Можно выбрать несколько.
+            </div>
+            {% if groups %}
+            <div class="row" id="groupCheckboxes">
+                {% for group in groups %}
+                <div class="col-md-4 col-sm-6">
+                    <div class="form-check">
+                        <input class="form-check-input group-checkbox" type="checkbox" name="catalog_group_ids"
+                               value="{{ group.id }}" id="group_{{ group.id }}"
+                               {% if selected_group_ids and group.id in selected_group_ids %}checked{% endif %}>
+                        <label class="form-check-label" for="group_{{ group.id }}">
+                            <strong>{{ group.code }}</strong>{% if group.name %} — {{ group.name }}{% endif %}
+                        </label>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="text-muted">
+                Справочник групп пуст.
+                <a href="/groups">Добавьте группы</a> (они уже создались из тарифа автоматически).
+            </div>
+            {% endif %}
+
+            <div class="border-top mt-3 pt-3">
+                <label class="form-label fw-bold">Добавить новую группу</label>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4 col-sm-6">
+                        <input type="text" id="newGroupCode" class="form-control form-control-sm"
+                               placeholder="Код (напр. 348.00048)">
+                    </div>
+                    <div class="col-md-4 col-sm-6">
+                        <input type="text" id="newGroupName" class="form-control form-control-sm"
+                               placeholder="Название (город)">
+                    </div>
+                    <div class="col-md-4">
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="addGroupBtn">+ Добавить и отметить</button>
+                    </div>
+                </div>
+                <div class="text-danger small mt-1 d-none" id="addGroupError"></div>
+            </div>
+        </div>
+    </div>
+
     {% if zakazchik %}
     <div class="alert alert-info">
         <strong>ℹ️ Примечание:</strong> Изменение кода заказчика повлияет на нумерацию новых смет (например, СМ<strong>{{ zakazchik.code }}</strong>/СМР001). Уже созданные сметы сохранят свой номер.
     </div>
     {% endif %}
-    
+
     <div class="d-flex gap-2">
         <button type="submit" class="btn btn-success btn-lg">
             {{ "💾 Сохранить изменения" if zakazchik else "➕ Создать заказчика" }}
@@ -69,5 +118,47 @@
         <a href="/zakazchiki" class="btn btn-secondary btn-lg">Отмена</a>
     </div>
 </form>
+
+<script>
+(function () {
+    const btn = document.getElementById('addGroupBtn');
+    if (!btn) return;
+    btn.addEventListener('click', async function () {
+        const code = document.getElementById('newGroupCode').value.trim();
+        const name = document.getElementById('newGroupName').value.trim();
+        const errEl = document.getElementById('addGroupError');
+        errEl.classList.add('d-none');
+        if (!code) {
+            errEl.textContent = 'Введите код группы';
+            errEl.classList.remove('d-none');
+            return;
+        }
+        const result = await fetch('/groups/create-ajax', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({code: code, name: name}),
+        }).then(r => r.json()).catch(() => null);
+        if (!result || !result.ok) {
+            errEl.textContent = (result && result.error) || 'Ошибка создания группы';
+            errEl.classList.remove('d-none');
+            return;
+        }
+        // Добавляем чекбокс в список и отмечаем его
+        const container = document.getElementById('groupCheckboxes');
+        if (container) {
+            const col = document.createElement('div');
+            col.className = 'col-md-4 col-sm-6';
+            col.innerHTML = '<div class="form-check">' +
+                '<input class="form-check-input group-checkbox" type="checkbox" name="catalog_group_ids" ' +
+                'value="' + result.id + '" id="group_' + result.id + '" checked>' +
+                '<label class="form-check-label" for="group_' + result.id + '"><strong>' + result.code +
+                '</strong>' + (result.name ? ' — ' + result.name : '') + '</label></div>';
+            container.appendChild(col);
+        }
+        document.getElementById('newGroupCode').value = '';
+        document.getElementById('newGroupName').value = '';
+    });
+})();
+</script>
 
 {% endblock %}

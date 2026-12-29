@@ -15,8 +15,10 @@ from app.models.smeta_cost import SmetaCost
 from app.models.responsible_person import ResponsiblePerson
 from app.models.unit import Unit
 from app.models.setting import Setting
+from app.models.catalog_group import CatalogGroup
 
 __all__ = [
     "Smeta", "SmetaItem", "Dogovor", "WorkType", "Zakazchik", "NdsRate",
     "Tarif", "SmetaApproval", "SmetaCost", "ResponsiblePerson", "Unit", "Setting",
+    "CatalogGroup",
 ]

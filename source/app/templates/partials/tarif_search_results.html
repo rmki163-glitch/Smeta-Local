@@ -2,6 +2,9 @@
 {% if error %}
 <div class="alert alert-danger py-2">{{ error }}</div>
 {% endif %}
+{% if group_hint %}
+<div class="alert alert-warning py-2 small">{{ group_hint }}</div>
+{% endif %}
 <h6>Результаты поиска ({{ items|length }})
     {% if contract_number %}
         <span class="badge bg-info">Фильтр по договору: {{ contract_number }}</span>

@@ -54,7 +54,15 @@ class ASGIClient:
         body = b""
         headers = []
         if form is not None:
-            body = urlencode(form).encode()
+            # Поддержка многократных значений (списки) — чекбоксы и т.п.
+            pairs = []
+            for key, value in form.items():
+                if isinstance(value, (list, tuple, set)):
+                    for item in value:
+                        pairs.append((key, str(item)))
+                else:
+                    pairs.append((key, str(value)))
+            body = urlencode(pairs).encode()
             headers.append((b"content-type", b"application/x-www-form-urlencoded"))
         elif json_data is not None:
             body = json.dumps(json_data).encode()

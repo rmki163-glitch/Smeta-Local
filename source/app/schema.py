@@ -13,7 +13,7 @@ from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _INDEXES_V1 = (
     "CREATE INDEX IF NOT EXISTS idx_smeta_item_order ON smeta_items (smeta_id, sort_order)",
@@ -84,6 +84,48 @@ def _migrate_v3(conn) -> None:
     logger.info("Переименована колонка smeta_approvals.approved_date -> received_date")
 
 
+def _migrate_v4(conn) -> None:
+    """Версия 4: справочник «Группы доступа каталога» и связь с заказчиками.
+
+    Группа = код города/объекта (catalog_group тарифа). Заказчик может
+    иметь несколько групп (многие-ко-многим). Существующие коды тарифа
+    попадают в справочник автоматически; связи с заказчиками назначаются
+    пользователем вручную.
+    """
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS catalog_groups (
+            id INTEGER PRIMARY KEY,
+            code VARCHAR(100) NOT NULL UNIQUE,
+            name VARCHAR(255),
+            is_active BOOLEAN DEFAULT 1 NOT NULL
+        )
+    """))
+    # Чиним NULL в is_active (таблица могла быть создана ORM без server_default)
+    conn.execute(text("UPDATE catalog_groups SET is_active = 1 WHERE is_active IS NULL"))
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS zakazchik_catalog_groups (
+            zakazchik_id INTEGER NOT NULL REFERENCES zakazchiki(id) ON DELETE CASCADE,
+            catalog_group_id INTEGER NOT NULL REFERENCES catalog_groups(id) ON DELETE CASCADE,
+            UNIQUE (zakazchik_id, catalog_group_id)
+        )
+    """))
+    # Автозаполнение справочника кодами активного тарифа
+    tarif_columns = _table_columns(conn, "tarif")
+    if "catalog_group" in tarif_columns:
+        conn.execute(text("""
+            INSERT INTO catalog_groups (code)
+            SELECT DISTINCT t.catalog_group FROM tarif t
+            WHERE t.catalog_group IS NOT NULL AND TRIM(t.catalog_group) <> ''
+              AND NOT EXISTS (
+                  SELECT 1 FROM catalog_groups g WHERE g.code = TRIM(t.catalog_group)
+              )
+        """))
+        # Индекс для поиска тарифа по коду группы
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_tarif_catalog_group ON tarif (catalog_group)"
+        ))
+
+
 def ensure_schema(engine: Engine) -> int:
     """Доводит схему базы до SCHEMA_VERSION. Возвращает итоговую версию."""
     with engine.begin() as conn:
@@ -96,6 +138,7 @@ def ensure_schema(engine: Engine) -> int:
 
         _migrate_v2(conn)
         _migrate_v3(conn)
+        _migrate_v4(conn)
 
         if _has_duplicate_tarif_rows(conn):
             logger.warning(

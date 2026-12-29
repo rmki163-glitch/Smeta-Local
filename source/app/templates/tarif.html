@@ -93,8 +93,25 @@
     <div class="card-body collapse show" id="filterCollapse">
         <form method="get" action="/tarif">
             <div class="row">
-                <div class="col-md-6 mb-2">
-                    <label class="form-label fw-bold">1. № договора</label>
+                <div class="col-md-4 mb-2">
+                    <label class="form-label fw-bold">1. Заказчик</label>
+                    <select name="zakazchik_id" class="form-select" id="zakazchikSelect">
+                        <option value="">— любой —</option>
+                        <option value="{{ no_group_value }}" {% if filters.zakazchik_id == no_group_value %}selected{% endif %}>— без группы —</option>
+                        {% for z in zakazchik_options %}
+                        <option value="{{ z.id }}" {% if filters.zakazchik_id == z.id|string %}selected{% endif %}>{{ z.full_code }} {{ z.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="form-text" id="zakazchikGroupsInfo">
+                        {% if selected_zakazchik %}
+                        {% for g in selected_zakazchik.catalog_groups %}
+                        {% if g.is_active %}<span class="badge bg-info text-dark">{{ g.code }}{% if g.name %} {{ g.name }}{% endif %}</span>{% endif %}
+                        {% endfor %}
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="col-md-4 mb-2">
+                    <label class="form-label fw-bold">2. № договора</label>
                     <select name="contract_number" class="form-select" id="contractNumberSelect">
                         <option value="">— любой —</option>
                         <option value="{{ no_contract_value }}" {% if filters.contract_number == no_contract_value %}selected{% endif %}>— без договора —</option>
@@ -103,8 +120,8 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-6 mb-2">
-                    <label class="form-label fw-bold">2. Категория</label>
+                <div class="col-md-4 mb-2">
+                    <label class="form-label fw-bold">3. Категория</label>
                     <select name="category" class="form-select" id="categorySelect">
                         <option value="">— любая —</option>
                         {% for cat in categories %}
@@ -192,6 +209,7 @@
         <thead class="table-dark">
             <tr>
                 <th>№ каталога</th>
+                <th>Группа</th>
                 <th>Категория</th>
                 <th>Описание позиции</th>
                 <th>№ договора</th>
@@ -207,6 +225,13 @@
             {% for item in items %}
             <tr>
                 <td><strong>{{ item.catalog_line }}</strong></td>
+                <td>
+                    {% if item.catalog_group %}
+                    <span class="badge bg-info text-dark">{{ item.catalog_group }}{% if item.catalog_group in group_names and group_names[item.catalog_group] %} {{ group_names[item.catalog_group] }}{% endif %}</span>
+                    {% else %}
+                    —
+                    {% endif %}
+                </td>
                 <td>{{ item.category }}</td>
                 <td>{{ (item.description or '')[:80] }}{% if (item.description or '')|length > 80 %}...{% endif %}</td>
                 <td>{{ item.contract_number or '—' }}</td>
@@ -237,6 +262,8 @@
 (function () {
     const contractSelect = document.getElementById('contractNumberSelect');
     const categorySelect = document.getElementById('categorySelect');
+    const zakazchikSelect = document.getElementById('zakazchikSelect');
+    const groupsInfo = document.getElementById('zakazchikGroupsInfo');
     if (!contractSelect || !categorySelect) return;
 
     const selectedCategory = "{{ filters.category }}";
@@ -269,6 +296,27 @@
             categorySelect.value = '';
         }
     });
+
+    // При выборе заказчика — обновляем бейдж его групп (позиции грузятся по «Найти»)
+    if (zakazchikSelect && groupsInfo) {
+        zakazchikSelect.addEventListener('change', async function () {
+            const value = this.value;
+            if (!value || value === '{{ no_group_value }}') {
+                groupsInfo.innerHTML = '';
+                return;
+            }
+            const result = await fetch('/tarif/customer-info?zakazchik_id=' + encodeURIComponent(value))
+                .then(r => r.json())
+                .catch(() => null);
+            if (!result || !result.ok) {
+                groupsInfo.innerHTML = '';
+                return;
+            }
+            groupsInfo.innerHTML = result.groups.map(g =>
+                '<span class="badge bg-info text-dark">' + g.code + (g.name ? ' ' + g.name : '') + '</span>'
+            ).join(' ');
+        });
+    }
 })();
 </script>
 

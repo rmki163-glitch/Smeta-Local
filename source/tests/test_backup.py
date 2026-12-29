@@ -17,6 +17,7 @@ def _make_db(path: Path, rows: int = 1) -> None:
     """Минимальная база, которую переживает ensure_schema.
 
     dogovor_id нужен: миграции создают индекс idx_smeta_dogovor.
+    catalog_group нужен: миграция v4 заполняет справочник групп из тарифа.
     """
     con = sqlite3.connect(str(path))
     try:
@@ -27,7 +28,8 @@ def _make_db(path: Path, rows: int = 1) -> None:
             "CREATE TABLE smeta_approvals (id INTEGER PRIMARY KEY, smeta_id INTEGER)"
         )
         con.execute(
-            "CREATE TABLE tarif (id INTEGER PRIMARY KEY, contract_number TEXT, catalog_line TEXT)"
+            "CREATE TABLE tarif (id INTEGER PRIMARY KEY, contract_number TEXT, "
+            "catalog_line TEXT, catalog_group TEXT)"
         )
         for index in range(rows):
             con.execute("INSERT INTO smeta(dogovor_id, note) VALUES (1, ?)", (f"n{index}",))
@@ -113,7 +115,7 @@ class BackupManagerTest(unittest.TestCase):
             ).fetchone()
         finally:
             con.close()
-        self.assertEqual(3, version)
+        self.assertEqual(4, version)
         self.assertEqual(
             {"id", "smeta_id", "approval_number", "sent_date", "received_date"},
             columns,

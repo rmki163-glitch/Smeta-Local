@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Группы доступа{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>🗂 Группы доступа каталога</h2>
+    <div class="text-muted">Групп: <strong>{{ items|length }}</strong></div>
+</div>
+
+{% if msg %}
+{% set alert_type = msg_type if msg_type in ['success', 'danger', 'warning', 'info'] else 'info' %}
+<div class="alert alert-{{ alert_type }} alert-dismissible fade show" role="alert">
+    {{ msg }}
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Закрыть"></button>
+</div>
+{% endif %}
+
+<div class="card mb-3">
+    <div class="card-header">Что это такое</div>
+    <div class="card-body small text-muted">
+        Код группы доступа каталога (например «8.ПФО», «348.00048») приходит из
+        тарифа и обозначает город/объект. Привяжите группы к заказчикам —
+        и при поиске расценок по смете будут показываться только позиции
+        групп этого заказчика.
+    </div>
+</div>
+
+<!-- ДОБАВЛЕНИЕ -->
+<div class="card mb-3">
+    <div class="card-header">Добавить группу</div>
+    <div class="card-body">
+        <form method="post" action="/groups/create" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label">Код (как в тарифе) *</label>
+                <input type="text" name="code" class="form-control" placeholder="Например: 348.00048" required>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">Название (город/объект)</label>
+                <input type="text" name="name" class="form-control" placeholder="Например: Тольятти">
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn btn-primary w-100">➕ Добавить</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- СПИСОК -->
+{% if items %}
+<div class="table-responsive">
+    <table class="table table-striped table-bordered align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th>Код</th>
+                <th>Название (город)</th>
+                <th>Позиций в тарифе</th>
+                <th>Заказчики</th>
+                <th>Статус</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for group, count in items %}
+            <tr>
+                <td><strong>{{ group.code }}</strong></td>
+                <td>
+                    <form method="post" action="/groups/{{ group.id }}/rename" class="d-flex gap-1">
+                        <input type="text" name="name" class="form-control form-control-sm"
+                               value="{{ group.name or '' }}" placeholder="город не указан">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Сохранить название">💾</button>
+                    </form>
+                </td>
+                <td>{{ count }}</td>
+                <td>
+                    {% for z in group.zakazchiks %}
+                    <span class="badge bg-info text-dark">{{ z.full_code }} {{ z.name }}</span>
+                    {% else %}
+                    <span class="text-muted">—</span>
+                    {% endfor %}
+                </td>
+                <td>
+                    {% if group.is_active %}
+                    <span class="badge bg-success">активна</span>
+                    {% else %}
+                    <span class="badge bg-secondary">отключена</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="d-flex gap-1">
+                        <form method="post" action="/groups/{{ group.id }}/toggle">
+                            <button type="submit" class="btn btn-sm btn-outline-warning"
+                                    title="{{ 'Отключить' if group.is_active else 'Включить' }}">
+                                {{ "⏸" if group.is_active else "▶" }}
+                            </button>
+                        </form>
+                        <form method="post" action="/groups/{{ group.id }}/delete"
+                              onsubmit="return confirm('Удалить группу {{ group.code }}?');">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                    {% if count > 0 %}disabled title="Используется в тарифе — можно только деактивировать"{% endif %}>🗑</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="alert alert-info">
+    Справочник пуст. Добавьте группу вручную — или она появится автоматически
+    из тарифа при следующем обновлении схемы/импорте расценок.
+</div>
+{% endif %}
+
+{% endblock %}
