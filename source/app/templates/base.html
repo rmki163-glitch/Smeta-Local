@@ -20,10 +20,20 @@
 			max-width: 300px;
 			word-wrap: break-word;
 		}
+		@media print {
+			body { background: #fff !important; }
+			.no-print { display: none !important; }
+			.print-title { display: block !important; }
+			a { text-decoration: none !important; color: inherit !important; }
+			.card { border: none !important; box-shadow: none !important; }
+			.table { --bs-table-color: #000; }
+			th, td { border: 1px solid #000 !important; }
+			tr { page-break-inside: avoid; }
+		}
 	</style>
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4 no-print">
         <div class="container">
             <a class="navbar-brand" href="/">📊 Система учёта смет</a>
             <form method="get" action="/app/exit" class="ms-auto me-2">
@@ -41,6 +51,7 @@
                     <li class="nav-item"><a class="nav-link" href="/work-types">Типы работ</a></li>
                     <li class="nav-item"><a class="nav-link" href="/tarif">Тариф</a></li>
                     <li class="nav-item"><a class="nav-link" href="/smeta">Сметы</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/analytics">Аналитика</a></li>
                     <li class="nav-item"><a class="nav-link" href="/utils">Утилиты</a></li>
                 </ul>
             </div>

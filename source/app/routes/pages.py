@@ -37,6 +37,25 @@ router = APIRouter()
 _tarif_search_cache: dict = {}
 _TARIF_CACHE_TTL = 300  # секунд
 
+# ---------- Аналитика ----------
+
+ANALYTICS_STATUS_LABELS = {
+    "draft": "Черновик",
+    "on_approval": "На согласовании",
+    "approved": "Согласована",
+    "paid": "Оплачена",
+    "archived": "Архив",
+}
+
+ANALYTICS_GROUPS = {
+    "smeta": "По сметам",
+    "zakazchik": "По заказчикам",
+    "dogovor": "По договорам",
+    "work_type": "По типам работ",
+    "month": "По месяцам",
+    "status": "По статусам",
+}
+
 
 def _optional_float(value, label: str, errors: list) -> float | None:
     """Безопасно читает число из query-параметра (пустая строка -> None)."""
@@ -266,6 +285,236 @@ async def group_create_ajax(payload: dict = Body(default={}), db: Session = Depe
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     return JSONResponse({"ok": True, "id": group.id, "code": group.code, "name": group.name or ""})
+
+
+@router.get("/analytics")
+async def analytics_page(
+    request: Request,
+    date_from: str = Query(""),
+    date_to: str = Query(""),
+    zakazchik: str = Query(""),
+    dogovor: str = Query(""),
+    work_type: str = Query(""),
+    status: str = Query(""),
+    archive: str = Query("active"),
+    group_by: str = Query("smeta"),
+    db: Session = Depends(get_db),
+):
+    """Аналитика по сметам без НДС: фильтры, свод, разрезы.
+
+    Черновики (draft) в общий расчёт не входят — только этапы после
+    согласования (фильтр по статусу «Черновик» показывает их отдельно).
+    """
+    from app.services.smeta_cost_service import CASH_RETENTION_RATE
+
+    period_error = ""
+    start = end = None
+    if date_from:
+        try:
+            start = date.fromisoformat(date_from)
+        except ValueError:
+            period_error = "Некорректная дата начала — фильтр не применён."
+    if date_to:
+        try:
+            end = date.fromisoformat(date_to)
+        except ValueError:
+            period_error = "Некорректная дата окончания — фильтр не применён."
+    if start and end and start > end:
+        start, end = end, start
+        period_error = "Даты начала и окончания поменяны местами."
+
+    if status not in ANALYTICS_STATUS_LABELS:
+        status = ""
+    if group_by not in ANALYTICS_GROUPS:
+        group_by = "smeta"
+    zakazchik_id = int(zakazchik) if zakazchik.isdigit() else None
+    dogovor_id = int(dogovor) if dogovor.isdigit() else None
+    work_type_id = int(work_type) if work_type.isdigit() else None
+
+    query = db.query(Smeta).options(
+        joinedload(Smeta.zakazchik), joinedload(Smeta.work_type),
+        joinedload(Smeta.dogovor),
+    )
+    if start:
+        query = query.filter(func.date(Smeta.created_at) >= start.isoformat())
+    if end:
+        query = query.filter(func.date(Smeta.created_at) <= end.isoformat())
+    if zakazchik_id:
+        query = query.filter(Smeta.zakazchik_id == zakazchik_id)
+    if dogovor_id:
+        query = query.filter(Smeta.dogovor_id == dogovor_id)
+    if work_type_id:
+        query = query.filter(Smeta.work_type_id == work_type_id)
+    if status:
+        # Явный выбор статуса (в т.ч. «Черновик» для отдельного просмотра)
+        query = query.filter(Smeta.status == status)
+    elif archive == "active":
+        # По умолчанию черновики не участвуют в расчёте
+        query = query.filter(Smeta.status != "draft")
+    elif archive == "draft":
+        query = query.filter(Smeta.status == "draft")
+    smetas = query.order_by(Smeta.created_at.desc(), Smeta.id.desc()).all()
+
+    zakazchiki = db.query(Zakazchik).order_by(Zakazchik.name).all()
+    dogovory = db.query(Dogovor).order_by(Dogovor.number).all()
+    work_types = db.query(WorkType).order_by(WorkType.name).all()
+
+    smeta_ids = [s.id for s in smetas]
+
+    approval_map: dict = {}
+    if smeta_ids:
+        approvals_q = (
+            db.query(SmetaApproval)
+            .filter(SmetaApproval.smeta_id.in_(smeta_ids))
+            .order_by(SmetaApproval.sent_date, SmetaApproval.id)
+            .all()
+        )
+        for ap in approvals_q:
+            approval_map.setdefault(ap.smeta_id, []).append(ap)
+
+    cost_sums: dict = {}
+    if smeta_ids:
+        cost_rows = (
+            db.query(SmetaCost.smeta_id, SmetaCost.payment_type, func.sum(SmetaCost.amount))
+            .filter(SmetaCost.smeta_id.in_(smeta_ids), SmetaCost.amount > 0)
+            .group_by(SmetaCost.smeta_id, SmetaCost.payment_type)
+            .all()
+        )
+        for sid, payment_type, total in cost_rows:
+            bucket = cost_sums.setdefault(sid, [0.0, 0.0])
+            if payment_type == "cash":
+                bucket[0] += float(total or 0)
+            elif payment_type == "non_cash":
+                bucket[1] += float(total or 0)
+
+    rows = []
+    for smeta in smetas:
+        cash, non_cash = cost_sums.get(smeta.id, (0.0, 0.0))
+        revenue = float(smeta.total_without_nds or 0)
+        if revenue > 0:
+            # Формула рентабельности проекта: ((Доход - Безнал) * 0.83 - Нал)
+            profit = (revenue - non_cash) * CASH_RETENTION_RATE - cash
+            profitability = profit / revenue * 100
+        else:
+            profit = 0.0
+            profitability = 0.0
+        zak = smeta.zakazchik
+        smeta_approvals = approval_map.get(smeta.id, [])
+        approvals_label = "—"
+        approvals_dates = ""
+        if smeta_approvals:
+            numbers = ", ".join(
+                (ap.approval_number or "б/н") for ap in smeta_approvals
+            )
+            approvals_label = numbers
+            sent = [ap.sent_date for ap in smeta_approvals if ap.sent_date]
+            received = [ap.received_date for ap in smeta_approvals if ap.received_date]
+            parts = []
+            if sent:
+                parts.append(f"отправлено {min(sent).strftime('%d.%m.%Y')}")
+            if received:
+                parts.append(f"согласовано {max(received).strftime('%d.%m.%Y')}")
+            approvals_dates = ", ".join(parts)
+        rows.append({
+            "smeta": smeta,
+            "zakazchik_label": (
+                f"{zak.full_code} — {zak.name}" if zak else "—"
+            ),
+            "dogovor_label": smeta.dogovor.number if smeta.dogovor else "—",
+            "work_type_label": smeta.work_type.name if smeta.work_type else "—",
+            "status_label": ANALYTICS_STATUS_LABELS.get(smeta.status, smeta.status),
+            "approvals_label": approvals_label,
+            "approvals_dates": approvals_dates,
+            "revenue": round(revenue, 2),
+            "materials": round(float(smeta.total_material or 0), 2),
+            "works": round(float(smeta.total_work or 0), 2),
+            "expenses": round(cash + non_cash, 2),
+            "cash": round(cash, 2),
+            "non_cash": round(non_cash, 2),
+            "profit": round(profit, 2),
+            "profitability": round(profitability, 2),
+        })
+
+    table_rows = rows
+    if group_by != "smeta":
+        buckets: dict = {}
+        for row in rows:
+            smeta = row["smeta"]
+            if group_by == "zakazchik":
+                key = smeta.zakazchik_id or 0
+                label = row["zakazchik_label"]
+            elif group_by == "dogovor":
+                key = smeta.dogovor_id or 0
+                label = row["dogovor_label"]
+            elif group_by == "work_type":
+                key = smeta.work_type_id or 0
+                label = row["work_type_label"]
+            elif group_by == "month":
+                created = smeta.created_at
+                key = created.strftime("%Y-%m") if hasattr(created, "strftime") else "—"
+                label = key
+            else:
+                key = smeta.status or ""
+                label = row["status_label"]
+            bucket = buckets.setdefault(key, {
+                "label": label, "count": 0, "revenue": 0.0, "materials": 0.0,
+                "works": 0.0, "expenses": 0.0, "profit": 0.0, "profitability": 0.0,
+            })
+            bucket["count"] += 1
+            for field in ("revenue", "materials", "works", "expenses", "profit"):
+                bucket[field] = round(bucket[field] + row[field], 2)
+            bucket["profitability"] = (
+                round(bucket["profit"] / bucket["revenue"] * 100, 2)
+                if bucket["revenue"] > 0 else 0.0
+            )
+        table_rows = sorted(
+            buckets.values(), key=lambda bucket: bucket["revenue"], reverse=True
+        )
+
+    count = len(rows)
+    total_revenue = round(sum(row["revenue"] for row in rows), 2)
+    total_materials = round(sum(row["materials"] for row in rows), 2)
+    total_works = round(sum(row["works"] for row in rows), 2)
+    total_cash = round(sum(row["cash"] for row in rows), 2)
+    total_non_cash = round(sum(row["non_cash"] for row in rows), 2)
+    total_expenses = round(total_cash + total_non_cash, 2)
+    total_profit = round(sum(row["profit"] for row in rows), 2)
+    total_profitability = (
+        round(total_profit / total_revenue * 100, 2) if total_revenue > 0 else 0.0
+    )
+    draft_count = db.query(Smeta).filter(Smeta.status == "draft").count()
+
+    return templates.TemplateResponse(
+        request, "analytics.html",
+        {
+            "rows": table_rows,
+            "detail": group_by == "smeta",
+            "group_by": group_by,
+            "group_labels": ANALYTICS_GROUPS,
+            "status_labels": ANALYTICS_STATUS_LABELS,
+            "zakazchiki": zakazchiki,
+            "dogovory": dogovory,
+            "work_types": work_types,
+            "selected_zakazchik": zakazchik_id,
+            "selected_dogovor": dogovor_id,
+            "selected_work_type": work_type_id,
+            "selected_status": status,
+            "selected_archive": archive,
+            "date_from": start.isoformat() if start else "",
+            "date_to": end.isoformat() if end else "",
+            "period_error": period_error,
+            "count": count,
+            "total_revenue": total_revenue,
+            "total_materials": total_materials,
+            "total_works": total_works,
+            "total_expenses": total_expenses,
+            "total_cash": total_cash,
+            "total_non_cash": total_non_cash,
+            "total_profit": total_profit,
+            "total_profitability": total_profitability,
+            "draft_count": draft_count,
+        },
+    )
 
 
 @router.get("/dogovory")
