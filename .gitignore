@@ -34,3 +34,14 @@ backup_settings.json
 
 # Seed DB needed for build (empty template, no real data)
 !source/resources/smeta_clean.db
+
+# Working files at project root (docs, logs, archives) - not source code
+/*.txt
+/*.doc
+/*.docx
+/*.md
+/*.log
+/*.zip
+/*.json
+/*.xlsx
+/KOD*/
